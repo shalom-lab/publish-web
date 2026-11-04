@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { GithubSettings } from '../types'
+import { ConfirmDialog } from './ConfirmDialog'
 import {
   clearSettings,
   DEFAULT_REPO,
@@ -7,7 +8,6 @@ import {
   probeConnection,
   REPO_KEY,
   saveSettings,
-  secretsPersisted,
   TOKEN_KEY,
 } from '../lib/github'
 
@@ -25,6 +25,7 @@ export function SettingsModal({ open, settings, onChange, onClose, onSaved, onCl
   const [token, setToken] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [clearOpen, setClearOpen] = useState(false)
 
   useEffect(() => {
     if (!open) return
@@ -36,7 +37,6 @@ export function SettingsModal({ open, settings, onChange, onClose, onSaved, onCl
 
   if (!open) return null
 
-  const persisted = secretsPersisted()
   const savedToken = settings.token.trim()
 
   const save = async () => {
@@ -62,19 +62,18 @@ export function SettingsModal({ open, settings, onChange, onClose, onSaved, onCl
   }
 
   const clear = () => {
-    if (!window.confirm('清除后需要重新填写仓库和 Token，页面上的论文也会清空。继续？')) return
+    setClearOpen(false)
     clearSettings()
     onClose()
     if (onClearToken) {
       onClearToken()
       return
     }
-    const next = { repo: DEFAULT_REPO, token: '' }
-    onChange(next)
+    onChange({ repo: DEFAULT_REPO, token: '' })
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" onClick={() => { if (!clearOpen) onClose() }}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <header className="modal-header">
           <h2>BYOK 设置</h2>
@@ -83,7 +82,8 @@ export function SettingsModal({ open, settings, onChange, onClose, onSaved, onCl
           </button>
         </header>
         <p className="hint">
-          {persisted.token ? `已保存 ${maskToken(savedToken)}` : '未设置'}。可在此填写，也可事先写入 localStorage；启动会自动读。
+          {savedToken ? `已解锁 ${maskToken(savedToken)}` : '未设置'}
+          。可在此填写，也可事先写入 localStorage；启动会自动读。
         </p>
         <div className="form-grid">
           <label className="full">
@@ -111,7 +111,7 @@ export function SettingsModal({ open, settings, onChange, onClose, onSaved, onCl
         </p>
         {error ? <p className="hint">{error}</p> : null}
         <div className="row-actions end" style={{ marginTop: 12 }}>
-          <button type="button" className="btn ghost" onClick={clear} disabled={!savedToken && !persisted.token}>
+          <button type="button" className="btn ghost" onClick={() => setClearOpen(true)} disabled={!savedToken}>
             清除
           </button>
           <button type="button" className="btn primary" disabled={busy} onClick={() => void save()}>
@@ -119,6 +119,16 @@ export function SettingsModal({ open, settings, onChange, onClose, onSaved, onCl
           </button>
         </div>
       </div>
+      <ConfirmDialog
+        open={clearOpen}
+        title="清除本机 Token？"
+        message="只删除这台浏览器里的 Token，页面上的论文和简介会马上消失。"
+        hint="网址本身是公开的，但没有 Token 读不到私有仓。论文没有放在网页缓存里。"
+        confirmLabel="清除"
+        cancelLabel="再想想"
+        onCancel={() => setClearOpen(false)}
+        onConfirm={clear}
+      />
     </div>
   )
 }

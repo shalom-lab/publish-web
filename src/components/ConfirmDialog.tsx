@@ -7,6 +7,8 @@ interface Props {
   detail?: string
   confirmLabel?: string
   cancelLabel?: string
+  /** 传空字符串则不显示底部说明 */
+  hint?: string
   onConfirm: () => void
   onCancel: () => void
 }
@@ -18,6 +20,7 @@ export function ConfirmDialog({
   detail,
   confirmLabel = '删除',
   cancelLabel = '取消',
+  hint = '此操作仅影响当前页面数据，保存到 GitHub 后才会永久生效。',
   onConfirm,
   onCancel,
 }: Props) {
@@ -54,7 +57,7 @@ export function ConfirmDialog({
             {detail}
           </p>
         ) : null}
-        <p className="confirm-hint">此操作仅影响当前页面数据，保存到 GitHub 后才会永久生效。</p>
+        {hint ? <p className="confirm-hint">{hint}</p> : null}
         <div className="confirm-actions">
           <button type="button" className="btn ghost" onClick={onCancel} autoFocus>
             {cancelLabel}

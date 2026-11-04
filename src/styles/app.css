@@ -816,6 +816,10 @@ td.select-col {
 }
 .modal-header h2 { margin: 0; font-size: 1.05rem; }
 
+.modal-backdrop .modal-backdrop {
+  z-index: 60;
+}
+
 .confirm-modal {
   width: min(420px, 100%);
   text-align: center;

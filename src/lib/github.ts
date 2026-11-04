@@ -77,6 +77,8 @@ export function saveSettings(settings: GithubSettings): void {
 export function clearSettings(): void {
   localStorage.removeItem(REPO_KEY)
   localStorage.removeItem(TOKEN_KEY)
+  localStorage.removeItem(LEGACY_TOKEN_KEY)
+  localStorage.removeItem(LEGACY_META_KEY)
 }
 
 function authHeaders(token: string): HeadersInit {
