@@ -49,4 +49,4 @@ export interface GithubSettings {
 }
 
 export const DATA_PATH = 'data/publications.json'
-export const BIO_PATH = 'data/简介英文怎么弄.md'
+export const BIO_PATH = 'data/profile.md'

@@ -4,8 +4,11 @@ import remarkGfm from 'remark-gfm'
 import { copyText } from '../lib/copy'
 import { toast } from './Toast'
 
-function countHan(text: string): number {
-  return text.match(/\p{Script=Han}/gu)?.length ?? 0
+function lengthLabel(text: string): string {
+  const han = text.match(/\p{Script=Han}/gu)?.length ?? 0
+  if (han > 0) return `${han} 字`
+  const words = text.trim().split(/\s+/).filter(Boolean).length
+  return `${words} words`
 }
 
 function fenceText(children: ComponentProps<'code'>['children']): string {
@@ -22,23 +25,20 @@ function CopyIcon() {
 }
 
 function BioFence({ text }: { text: string }) {
-  const han = countHan(text)
+  const label = lengthLabel(text)
   const copy = async () => {
     const ok = await copyText(text)
-    toast(ok ? `已复制（汉字 ${han}）` : '复制失败')
+    toast(ok ? `已复制（${label}）` : '复制失败')
   }
   return (
     <div className="bio-fence">
-      <div className="bio-fence-bar">
-        <span>汉字 {han}</span>
-        <button type="button" className="btn ghost tiny bio-copy" onClick={() => void copy()} aria-label="复制">
-          <CopyIcon />
-          复制
-        </button>
-      </div>
+      <button type="button" className="btn ghost tiny bio-copy" onClick={() => void copy()} aria-label="复制">
+        <CopyIcon />
+      </button>
       <pre>
         <code>{text}</code>
       </pre>
+      <span className="bio-count">{label}</span>
     </div>
   )
 }

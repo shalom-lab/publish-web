@@ -972,39 +972,46 @@ td.select-col {
 }
 
 .bio-fence {
-  margin: 0 0 14px;
+  position: relative;
+  margin: 0 0 16px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  overflow: hidden;
   background: #f7faf8;
 }
 
-.bio-fence-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 8px 4px 12px;
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 12px;
-}
-
 .bio-copy {
+  position: absolute;
+  top: 4px;
+  right: 4px;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  padding: 2px 4px;
+  color: var(--muted);
+}
+
+.bio-count {
+  position: absolute;
+  right: 8px;
+  bottom: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
 }
 
 .bio-fence pre {
   margin: 0;
-  padding: 12px 14px 14px;
+  padding: 8px 32px 20px 0;
   white-space: pre-wrap;
   word-break: break-word;
   font-family: inherit;
   font-size: 13px;
   line-height: 1.65;
   color: var(--ink);
+  text-indent: 0;
+}
+
+.bio-fence code {
+  font-family: inherit;
 }
 
 .mobile-only { display: none; }

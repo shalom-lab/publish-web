@@ -391,7 +391,7 @@ export default function App() {
           <p className="sub">
             {page === 'pubs'
               ? '数据仅在本地 Token 鉴权后经 GitHub API 加载，页面不托管论文 JSON。'
-              : <>来自数据仓 <code>{BIO_PATH}</code>。代码块可复制，并显示汉字数。</>}
+              : <>来自数据仓 <code>{BIO_PATH}</code>。代码块可复制，字数在右下角。</>}
           </p>
         </div>
         {page === 'pubs' ? <div className="stats">
