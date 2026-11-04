@@ -45,6 +45,8 @@ location.reload()
 
 全文 / 首页 PDF 也走 Contents API，不放在本站静态文件里。
 
+简介页读取数据仓的 `data/简介英文怎么弄.md` 并渲染。代码块显示汉字数，右上角可复制。
+
 ## 本地
 
 ```bash

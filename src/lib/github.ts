@@ -1,5 +1,5 @@
 import type { GithubSettings } from '../types'
-import { DATA_PATH } from '../types'
+import { BIO_PATH, DATA_PATH } from '../types'
 
 /** 应用简称。扁平键，不要把多个 secret 塞进一个 JSON。 */
 export const APP_SLUG = 'publish'
@@ -112,7 +112,7 @@ export async function getFileContent(
   path: string = DATA_PATH,
 ): Promise<FileContentResult> {
   const { owner, name, token } = repoCoords(settings)
-  const url = `https://api.github.com/repos/${owner}/${name}/contents/${path}?ref=${encodeURIComponent(BRANCH)}`
+  const url = `https://api.github.com/repos/${owner}/${name}/contents/${encodeRepoPath(path)}?ref=${encodeURIComponent(BRANCH)}`
   const res = await fetch(url, { headers: authHeaders(token) })
   if (!res.ok) throw new Error(shortErr(res.status, await res.text(), path))
   const data = (await res.json()) as { content: string; encoding: string; sha: string }
@@ -213,6 +213,11 @@ export async function fetchPdfFromRepo(
 
 export async function probeConnection(settings: GithubSettings): Promise<void> {
   await getFileContent(settings)
+}
+
+export async function loadBioMarkdown(settings: GithubSettings): Promise<string> {
+  const file = await getFileContent(settings, BIO_PATH)
+  return file.content
 }
 
 export async function loadPublicationsJson(

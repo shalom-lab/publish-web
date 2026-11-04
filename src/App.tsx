@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AuthGate } from './components/AuthGate'
+import { BioView } from './components/BioView'
 import { ColumnToggle } from './components/ColumnToggle'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { EditForm } from './components/EditForm'
@@ -8,7 +9,7 @@ import type { SortDir } from './components/PubTable'
 import { SettingsModal } from './components/SettingsModal'
 import { ToastHost, toast } from './components/Toast'
 import { Toolbar } from './components/Toolbar'
-import { TopBar } from './components/TopBar'
+import { TopBar, type AppPage } from './components/TopBar'
 import {
   columnsInOrder,
   loadColumnPrefs,
@@ -20,6 +21,7 @@ import {
   clearSettings,
   DEFAULT_REPO,
   fetchPdfFromRepo,
+  loadBioMarkdown,
   loadPublicationsJson,
   loadSettings,
   parseRepo,
@@ -27,7 +29,7 @@ import {
 } from './lib/github'
 import { createEmptyPublication, dateSortKey, lastAuthor, splitPubmedAndOnline, defaultFirstAuthorRank, syncDerivedFields } from './lib/publication'
 import type { GithubSettings, Publication, PublicationKey } from './types'
-import { DATA_PATH } from './types'
+import { BIO_PATH, DATA_PATH } from './types'
 
 type LegacyPublication = Publication & { totalAuthors?: number | null }
 
@@ -108,6 +110,28 @@ export default function App() {
   const [sortDir, setSortDir] = useState<SortDir>('desc')
   const [pendingDelete, setPendingDelete] = useState<Publication | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
+  const [page, setPage] = useState<AppPage>('pubs')
+  const [bio, setBio] = useState('')
+  const [bioLoading, setBioLoading] = useState(false)
+  const [bioError, setBioError] = useState('')
+
+  const fetchBio = useCallback(async (s: GithubSettings) => {
+    if (!s.token) {
+      setBio('')
+      setBioError('')
+      return
+    }
+    setBioLoading(true)
+    setBioError('')
+    try {
+      setBio(await loadBioMarkdown(s))
+    } catch (err) {
+      setBio('')
+      setBioError(err instanceof Error ? err.message : '简介加载失败')
+    } finally {
+      setBioLoading(false)
+    }
+  }, [])
 
   const fetchData = useCallback(async (s: GithubSettings) => {
     if (!s.token) {
@@ -125,6 +149,7 @@ export default function App() {
       setDirty(false)
       setUnlocked(true)
       toast('已通过 BYOK 加载数据')
+      void fetchBio(s)
     } catch (err) {
       setPublications([])
       setFileSha(null)
@@ -132,7 +157,7 @@ export default function App() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [fetchBio])
 
   useEffect(() => {
     const s = loadSettings()
@@ -289,6 +314,9 @@ export default function App() {
     setFileSha(null)
     setDirty(false)
     setSelectedIds(new Set())
+    setBio('')
+    setBioError('')
+    setPage('pubs')
     toast('已清除 Token，页面数据已清空')
   }
 
@@ -350,14 +378,23 @@ export default function App() {
 
   return (
     <div className="app">
-      <TopBar settings={settings} onOpenSettings={() => setSettingsOpen(true)} />
+      <TopBar
+        settings={settings}
+        onOpenSettings={() => setSettingsOpen(true)}
+        page={page}
+        onPage={setPage}
+      />
       <header className="hero">
         <div>
-          <p className="eyebrow">Publication Manager · BYOK</p>
-          <h1>发表论文管理</h1>
-          <p className="sub">数据仅在本地 Token 鉴权后经 GitHub API 加载，页面不托管论文 JSON。</p>
+          <p className="eyebrow">{page === 'pubs' ? 'Publication Manager · BYOK' : 'Bio · BYOK'}</p>
+          <h1>{page === 'pubs' ? '发表论文管理' : '简介'}</h1>
+          <p className="sub">
+            {page === 'pubs'
+              ? '数据仅在本地 Token 鉴权后经 GitHub API 加载，页面不托管论文 JSON。'
+              : <>来自数据仓 <code>{BIO_PATH}</code>。代码块可复制，并显示汉字数。</>}
+          </p>
         </div>
-        <div className="stats">
+        {page === 'pubs' ? <div className="stats">
           <div>
             <strong>{stats.total}</strong>
             <span>篇</span>
@@ -375,9 +412,18 @@ export default function App() {
             <span>通讯</span>
           </div>
           {dirty && <div className="dirty-badge">未同步</div>}
-        </div>
+        </div> : null}
       </header>
 
+      {page === 'bio' ? (
+        <BioView
+          markdown={bio}
+          loading={bioLoading}
+          error={bioError}
+          onReload={() => void fetchBio(settings)}
+        />
+      ) : (
+      <>
       <Toolbar
         columns={orderedColumns}
         visible={visible}
@@ -484,10 +530,12 @@ export default function App() {
           onOpenPdf={openPdf}
         />
       )}
+      </>
+      )}
 
       <footer className="footer">
         <p>
-          数据文件在私有仓 <code>{DATA_PATH}</code>，不进入本站静态资源。键：
+          数据文件在私有仓 <code>{page === 'bio' ? BIO_PATH : DATA_PATH}</code>，不进入本站静态资源。键：
           <code>gh-publish-repo</code> / <code>gh-publish-token</code>
         </p>
       </footer>

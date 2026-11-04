@@ -33,10 +33,37 @@ button, input, textarea { font: inherit; }
 
 .top-bar {
   display: flex;
-  justify-content: flex-end;
+  justify-content: space-between;
   align-items: center;
   gap: 8px;
   margin-bottom: 10px;
+}
+
+.top-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.page-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.page-tab {
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 6px 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.page-tab.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
 }
 
 .top-bar-link {
@@ -912,6 +939,72 @@ td.select-col {
   border-radius: 8px;
   box-shadow: var(--shadow);
   font-size: 12px;
+}
+
+.bio-page { margin-top: 2px; }
+
+.bio-doc {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 18px 20px 8px;
+}
+
+.bio-doc h1,
+.bio-doc h2,
+.bio-doc h3 {
+  margin: 0 0 8px;
+  letter-spacing: -0.02em;
+}
+
+.bio-doc h1 { font-size: 1.35rem; }
+.bio-doc h2 { font-size: 1.05rem; margin-top: 18px; }
+.bio-doc p { margin: 0 0 10px; color: var(--ink); line-height: 1.6; }
+.bio-doc ul, .bio-doc ol { margin: 0 0 10px; padding-left: 1.2em; }
+.bio-doc a { color: var(--primary); }
+
+.bio-inline {
+  background: var(--primary-soft);
+  border-radius: 4px;
+  padding: 0 4px;
+  font-size: 12px;
+}
+
+.bio-fence {
+  margin: 0 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #f7faf8;
+}
+
+.bio-fence-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 4px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.bio-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bio-fence pre {
+  margin: 0;
+  padding: 12px 14px 14px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink);
 }
 
 .mobile-only { display: none; }
