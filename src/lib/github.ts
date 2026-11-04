@@ -8,9 +8,6 @@ export const TOKEN_KEY = `gh-${APP_SLUG}-token`
 export const DEFAULT_REPO = 'shalom-lab/publish'
 const BRANCH = 'main'
 
-const LEGACY_TOKEN_KEY = 'gh-token-publish'
-const LEGACY_META_KEY = 'publish_github_meta'
-
 export function maskToken(token: string): string {
   const t = token.trim()
   if (t.length <= 4) return t ? '••••' : ''
@@ -38,31 +35,14 @@ export function secretsPersisted(): { repo: boolean; token: boolean } {
   }
 }
 
-function readLegacy(): GithubSettings {
-  let token = ''
-  let repo = DEFAULT_REPO
-  try {
-    token = (localStorage.getItem(LEGACY_TOKEN_KEY) || '').trim()
-    const raw = localStorage.getItem(LEGACY_META_KEY)
-    if (raw) {
-      const meta = JSON.parse(raw) as { owner?: string; repo?: string }
-      if (meta.owner && meta.repo) repo = `${meta.owner}/${meta.repo}`
-    }
-  } catch {
-    /* ignore */
-  }
-  return { repo, token }
-}
-
 export function loadSettings(): GithubSettings {
   try {
     const repo = (localStorage.getItem(REPO_KEY) || '').trim()
     const token = (localStorage.getItem(TOKEN_KEY) || '').trim()
-    if (repo || token) return { repo: repo || DEFAULT_REPO, token }
+    return { repo: repo || DEFAULT_REPO, token }
   } catch {
-    /* ignore */
+    return { repo: DEFAULT_REPO, token: '' }
   }
-  return readLegacy()
 }
 
 export function saveSettings(settings: GithubSettings): void {
@@ -77,8 +57,6 @@ export function saveSettings(settings: GithubSettings): void {
 export function clearSettings(): void {
   localStorage.removeItem(REPO_KEY)
   localStorage.removeItem(TOKEN_KEY)
-  localStorage.removeItem(LEGACY_TOKEN_KEY)
-  localStorage.removeItem(LEGACY_META_KEY)
 }
 
 function authHeaders(token: string): HeadersInit {

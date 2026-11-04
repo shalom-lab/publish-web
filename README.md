@@ -28,7 +28,7 @@
 2. 点 **保存**：先测连，通过后才写入 localStorage；失败不写入，并给出中文错误
 3. **清除** 会二次确认后删掉这两个键，并清空页面上的论文
 
-同一 GitHub Pages 域名下，若还留着旧键 `gh-token-publish`，启动时会先用来加载；点保存后写入上面的新键。
+清除只删除这两个键，不会动其他应用的 Token。
 
 ```js
 localStorage.setItem('gh-publish-repo', 'shalom-lab/publish')

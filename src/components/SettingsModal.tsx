@@ -122,8 +122,8 @@ export function SettingsModal({ open, settings, onChange, onClose, onSaved, onCl
       <ConfirmDialog
         open={clearOpen}
         title="清除本机 Token？"
-        message="只删除这台浏览器里的 Token，页面上的论文和简介会马上消失。"
-        hint="网址本身是公开的，但没有 Token 读不到私有仓。论文没有放在网页缓存里。"
+        message="只删除 gh-publish-repo 和 gh-publish-token，页面上的论文和简介会马上消失。"
+        hint="不会动其他键。没有这两个键就读不到私有仓，论文也没有放在网页缓存里。"
         confirmLabel="清除"
         cancelLabel="再想想"
         onCancel={() => setClearOpen(false)}
