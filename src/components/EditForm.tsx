@@ -1,280 +1,195 @@
-import { useMemo, useState } from 'react'
-import type { FormEvent } from 'react'
-import type { Publication } from '../types'
+import { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import type { Ref } from 'react'
+import { ChevronDown, Trash2, X } from 'lucide-react'
+import type { Publication, PublicationKey } from '../types'
 import { buildPdfPaths } from '../lib/pdfName'
 import { generateRis } from '../lib/ris'
 import { auditRecords } from '../lib/insights'
-import { ConfirmDialog } from './ConfirmDialog'
-import { applyPublicationEdit } from '../lib/publication'
+import { applyPublicationEdit, updateAuthors, updateAuthorship } from '../lib/publication'
+import { PanelDialog } from './PanelDialog'
 
-interface Props {
-  publications: Publication[]
-  initial: Publication
-  onClose: () => void
-  onSave: (pub: Publication) => void
+export interface EditFormHandle {
+  requestLeave: (action: () => void) => void
 }
 
-export function EditForm({ publications, initial, onClose, onSave }: Props) {
+interface Props {
+  ref: Ref<EditFormHandle>
+  publications: Publication[]
+  initial: Publication
+  isNew: boolean
+  onClose: () => void
+  onCancel: () => void
+  onSave: (pub: Publication) => void
+  onDelete: () => void
+}
+
+export function EditForm({ ref, publications, initial, isNew, onClose, onCancel, onSave, onDelete }: Props) {
   const [form, setForm] = useState(initial)
-  const [discard, setDiscard] = useState(false)
-  const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(initial), [form, initial])
+  const [pending, setPending] = useState<{ action: () => void } | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const formRef = useRef<HTMLFormElement>(null)
+  const changed = (key: PublicationKey) => form[key] !== initial[key]
+  const dirty = (Object.keys(initial) as PublicationKey[]).some(changed)
+  const { id, title, pubmed, online } = form
   const duplicates = useMemo(() => {
-    const others = publications.filter((p) => p.id !== initial.id)
-    return auditRecords([...others, form], 'unavailable').get(form.id)?.filter((item) => item.kind === 'duplicate')
-  }, [publications, initial.id, form])
-  const requestClose = () => dirty ? setDiscard(true) : onClose()
+    const others = publications.filter((p) => p.id !== id)
+    return auditRecords([...others, { ...initial, title, pubmed, online }], 'unavailable')
+      .get(id)?.filter((item) => item.kind === 'duplicate')
+  }, [publications, id, initial, title, pubmed, online])
 
-  const set = <K extends keyof Publication>(key: K, value: Publication[K]) => {
-    setForm((prev) => ({
-      ...prev,
-      [key]: value,
-      ...(key === 'date' ? { year: String(value).match(/\d{4}/)?.[0] ?? '' } : {}),
-    }))
+  const requestLeave = (action: () => void) => {
+    if (dirty) setPending({ action })
+    else action()
   }
+  useImperativeHandle(ref, () => ({ requestLeave }))
 
-  const fillPdfNames = () => {
-    const paths = buildPdfPaths(form)
-    setForm({ ...form, ...paths })
-  }
-
-  const regenRis = () => {
-    setForm({ ...form, ris: generateRis(form) })
-  }
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
+  useEffect(() => {
     if (!dirty) return
-    onSave(applyPublicationEdit(initial, form))
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+
+  const save = (next?: () => void) => {
+    const element = formRef.current
+    if (!element || !dirty) return
+    const titleInput = element.elements.namedItem('title') as HTMLTextAreaElement
+    titleInput.setCustomValidity(title.trim() ? '' : '请填写论文题目')
+    if (!element.checkValidity()) {
+      setPending(null)
+      requestAnimationFrame(() => element.reportValidity())
+      return
+    }
+    onSave(applyPublicationEdit(initial, { ...form, title: title.trim() }))
+    next?.()
   }
+
+  const field = (key: PublicationKey) => ({
+    name: key,
+    value: String(form[key] ?? ''),
+    'data-changed': changed(key) || undefined,
+    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      const value = event.target.value
+      event.target.setCustomValidity('')
+      if (key === 'authors') return setForm(updateAuthors(form, value))
+      if (key === 'date') return setForm({ ...form, date: value, year: value.match(/\d{4}/)?.[0] ?? '' })
+      if (key === 'rank' || key === 'authorTotal') return setForm({ ...form, [key]: value ? Number(value) : null })
+      setForm({ ...form, [key]: value })
+    },
+  })
+  const monthInput = !initial.date || /^\d{4}-(0[1-9]|1[0-2])$/.test(initial.date)
 
   return (
-    <div className="modal-backdrop" onClick={requestClose}>
-      <div className="modal wide edit-modal" onClick={(e) => e.stopPropagation()}>
-        <header className="modal-header">
-          <h2>{initial?.title ? '编辑论文' : '新增论文'}</h2>
-          <button type="button" className="btn ghost" onClick={requestClose}>
-            关闭
-          </button>
-        </header>
-        {duplicates && duplicates.length > 0 && <p className="audit-warning" role="status">
-          疑似重复 · {duplicates.map((issue) => issue.message).join('，')}
-        </p>}
-        <form className="edit-form" onSubmit={submit}>
-          <div className="form-grid edit-form-body">
-            <label>
-              发表年月
-              <input value={form.date} onChange={(e) => set('date', e.target.value)} placeholder="2023-11" />
+    <>
+      <header className="detail-bar editor-bar">
+        <h2>{isNew ? '新增论文' : '编辑论文'}</h2>
+        {dirty && <span className="unsaved-note">未保存</span>}
+        <button type="button" className="detail-icon" aria-label="关闭表单" title="关闭表单" onClick={onClose}>
+          <X size={18} />
+        </button>
+      </header>
+      <form className="edit-form" ref={formRef} noValidate
+        onSubmit={(e) => { e.preventDefault(); save() }}>
+        <div className="edit-form-body">
+          {duplicates && duplicates.length > 0 && <p className="audit-warning" role="status">
+            疑似重复 · {duplicates.map((issue) => issue.message).join('，')}
+          </p>}
+          <section className="editor-grid">
+            <h3>基本信息</h3>
+            <label className="full">论文题目
+              <textarea {...field('title')} required autoFocus rows={2} placeholder="填写论文题目" />
             </label>
-            <label className="full">
-              论文题目
-              <input value={form.title} onChange={(e) => set('title', e.target.value)} required />
+            <label>刊物名称<input {...field('journal')} placeholder="期刊或杂志" /></label>
+            <label>发表年月<input {...field('date')} type={monthInput ? 'month' : 'text'} placeholder="YYYY-MM" /></label>
+            <label className="quarter">卷<input {...field('volume')} /></label>
+            <label className="quarter">期<input {...field('issue')} /></label>
+            <label>页码<input {...field('pages')} placeholder="如 123–135" /></label>
+          </section>
+          <section className="editor-grid">
+            <h3>作者信息</h3>
+            <label className="full">全部作者
+              <textarea {...field('authors')} rows={2} placeholder="用逗号或分号分隔作者" />
             </label>
-            <label>
-              刊物名称
-              <input value={form.journal} onChange={(e) => set('journal', e.target.value)} />
-            </label>
-            <label>
-              卷
-              <input value={form.volume} onChange={(e) => set('volume', e.target.value)} placeholder="42" />
-            </label>
-            <label>
-              期
-              <input value={form.issue} onChange={(e) => set('issue', e.target.value)} placeholder="2" />
-            </label>
-            <label>
-              页码
-              <input value={form.pages} onChange={(e) => set('pages', e.target.value)} placeholder="352-361" />
-            </label>
-            <label>
-              当年影响因子
-              <input
-                value={form.impactFactor}
-                onChange={(e) => set('impactFactor', e.target.value)}
-                placeholder="中文刊可留空"
-              />
-            </label>
-            <label>
-              中科院分区
-              <input value={form.cas} onChange={(e) => set('cas', e.target.value)} placeholder="如 医学3区" />
-            </label>
-            <label>
-              收录情况
-              <input value={form.indexing} onChange={(e) => set('indexing', e.target.value)} placeholder="SCI收录" />
-            </label>
-            <label>
-              第一作者
-              <input value={form.firstAuthor} onChange={(e) => set('firstAuthor', e.target.value)} />
-            </label>
-            <label className="full">
-              全部作者
-              <textarea
-                rows={2}
-                value={form.authors}
-                onChange={(e) => set('authors', e.target.value)}
-              />
-            </label>
-            <label className="check-label">
-              <input
-                type="checkbox"
-                checked={form.isFirstAuthor}
-                onChange={(e) => {
-                  const checked = e.target.checked
-                  setForm((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          isFirstAuthor: checked,
-                          coFirst: checked && prev.coFirst,
-                          firstAuthorRank: checked
-                            ? prev.firstAuthorRank || (prev.coFirst ? '1/2' : '1/1')
-                            : '',
-                        }
-                      : prev,
-                  )
-                }}
-              />
-              是否第一作者
-            </label>
-            <label className="check-label">
-              <input
-                type="checkbox"
-                checked={form.coFirst}
-                onChange={(e) => {
-                  const checked = e.target.checked
-                  setForm((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          coFirst: checked,
-                          isFirstAuthor: checked ? true : prev.isFirstAuthor,
-                          firstAuthorRank: checked
-                            ? (prev.firstAuthorRank && prev.firstAuthorRank !== '1/1' ? prev.firstAuthorRank : '1/2')
-                            : prev.isFirstAuthor ? '1/1' : '',
-                        }
-                      : prev,
-                  )
-                }}
-              />
-              是否共一
-            </label>
-            <label>
-              一作排名
-              <input
-                value={form.firstAuthorRank}
-                onChange={(e) => set('firstAuthorRank', e.target.value)}
-                placeholder="独一填 1/1，两人共一填 1/2"
-              />
-            </label>
-            <label className="check-label">
-              <input
-                type="checkbox"
-                checked={form.isCorresponding}
-                onChange={(e) => set('isCorresponding', e.target.checked)}
-              />
-              是否通讯作者
-            </label>
-            <label>
-              通讯作者
-              <input
-                value={form.correspondingAuthor}
-                onChange={(e) => set('correspondingAuthor', e.target.value)}
-                placeholder="一般为最后一位作者"
-              />
-            </label>
-            <label>
-              本人排名
-              <input
-                type="number"
-                min={1}
-                value={form.rank ?? ''}
-                onChange={(e) => set('rank', e.target.value === '' ? null : Number(e.target.value))}
-              />
-            </label>
-            <label>
-              作者总数
-              <input
-                type="number"
-                min={1}
-                value={form.authorTotal ?? ''}
-                onChange={(e) =>
-                  set('authorTotal', e.target.value === '' ? null : Number(e.target.value))
-                }
-              />
-            </label>
-            <label>
-              引用次数
-              <input value={form.citations} onChange={(e) => set('citations', e.target.value)} />
-            </label>
-            <label className="full">
-              本人主要贡献
-              <textarea
-                rows={3}
-                value={form.myContribution}
-                onChange={(e) => set('myContribution', e.target.value)}
-              />
-            </label>
-            <label className="full">
-              Pubmed
-              <input value={form.pubmed} onChange={(e) => set('pubmed', e.target.value)} />
-            </label>
-            <label className="full">
-              在线链接
-              <input
-                value={form.online}
-                onChange={(e) => set('online', e.target.value)}
-                placeholder="https://doi.org/..."
-              />
-            </label>
-            <label className="full">
-              全文 PDF 路径
-              <input
-                value={form.pdfFull}
-                onChange={(e) => set('pdfFull', e.target.value)}
-                placeholder="paper/作者_年_杂志_标题__full.pdf"
-              />
-            </label>
-            <label className="full">
-              首页 PDF 路径
-              <input value={form.pdfFirst} onChange={(e) => set('pdfFirst', e.target.value)} />
-            </label>
-            <div className="full row-actions">
-              <button type="button" className="btn secondary" onClick={fillPdfNames}>
-                按规则生成 PDF 文件名
+            <label>第一作者<input {...field('firstAuthor')} /></label>
+            <label>通讯作者<input {...field('correspondingAuthor')} /></label>
+            <label>本人排名<input {...field('rank')} type="number" min="1" inputMode="numeric" /></label>
+            <label>作者总数<input {...field('authorTotal')} type="number" min="1" inputMode="numeric" /></label>
+            <div className="author-roles full" role="group" aria-label="本人身份">
+              <label><input type="checkbox" checked={form.isFirstAuthor}
+                onChange={(e) => setForm(updateAuthorship(form, 'isFirstAuthor', e.target.checked))} />第一作者</label>
+              <label><input type="checkbox" checked={form.coFirst}
+                onChange={(e) => setForm(updateAuthorship(form, 'coFirst', e.target.checked))} />共同一作</label>
+              <label><input type="checkbox" checked={form.isCorresponding}
+                onChange={(e) => setForm({ ...form, isCorresponding: e.target.checked })} />通讯作者</label>
+            </div>
+            {form.isFirstAuthor && <label className="full">一作排名
+              <input {...field('firstAuthorRank')} placeholder="如 1/2" />
+            </label>}
+          </section>
+          <section className="editor-grid">
+            <h3>收录与影响</h3>
+            <label>收录情况<input {...field('indexing')} placeholder="如 SCI 收录" /></label>
+            <label>中科院分区<input {...field('cas')} list="cas-options" placeholder="输入或选择" /></label>
+            <datalist id="cas-options">
+              {[...new Set([...publications.map((p) => p.cas).filter(Boolean), '1区', '2区', '3区', '4区'])]
+                .map((value) => <option key={value} value={value} />)}
+            </datalist>
+            <label>当年影响因子<input {...field('impactFactor')} inputMode="decimal" /></label>
+            <label>引用次数<input {...field('citations')} inputMode="numeric" /></label>
+          </section>
+          <details className="editor-extra">
+            <summary><ChevronDown size={15} />链接与附件</summary>
+            <div className="editor-grid">
+              <label className="full">PubMed<input {...field('pubmed')} /></label>
+              <label className="full">在线链接<input {...field('online')} placeholder="https://doi.org/…" /></label>
+              <label className="full">全文 PDF 路径<input {...field('pdfFull')} /></label>
+              <label className="full">首页 PDF 路径<input {...field('pdfFirst')} /></label>
+              <button type="button" className="btn" onClick={() => setForm({ ...form, ...buildPdfPaths(form) })}>
+                生成 PDF 文件名
               </button>
-              <button type="button" className="btn secondary" onClick={regenRis}>
+            </div>
+          </details>
+          <details className="editor-extra">
+            <summary><ChevronDown size={15} />本人贡献</summary>
+            <textarea {...field('myContribution')} aria-label="本人贡献" rows={4} />
+          </details>
+          <details className="editor-extra">
+            <summary><ChevronDown size={15} />RIS 文献记录</summary>
+            <div className="editor-grid">
+              <textarea {...field('ris')} className="full" aria-label="RIS 文献记录" rows={8} />
+              <button type="button" className="btn" onClick={() => setForm({ ...form, ris: generateRis(form) })}>
                 重新生成 RIS
               </button>
             </div>
-            <label className="full">
-              RIS（Zotero）
-              <textarea rows={8} value={form.ris} onChange={(e) => set('ris', e.target.value)} />
-            </label>
-          </div>
-          <div className="edit-form-footer">
-            <button type="button" className="btn ghost footer-cancel" onClick={requestClose}>
-              取消
-            </button>
-            <button
-              type="submit"
-              className="btn primary footer-save"
-              disabled={!dirty}
-              title={dirty ? '保存修改' : '未修改，无需保存'}
-            >
-              {dirty ? '保存' : '未修改'}
-            </button>
-          </div>
-        </form>
-        <ConfirmDialog
-          open={discard}
-          title="放弃编辑？"
-          message="本次修改尚未保存，关闭后将丢失。"
-          hint=""
-          cancelLabel="继续编辑"
-          confirmLabel="放弃修改"
-          onCancel={() => setDiscard(false)}
-          onConfirm={onClose}
-        />
-      </div>
-    </div>
+          </details>
+        </div>
+        <footer className="edit-form-footer">
+          {!isNew && <button type="button" className="editor-delete" onClick={() => setDeleting(true)}>
+            <Trash2 size={14} />删除论文
+          </button>}
+          <button type="button" className="btn" onClick={() => requestLeave(onCancel)}>取消</button>
+          <button type="submit" className="btn primary" disabled={!dirty}>{isNew ? '保存新增' : '保存修改'}</button>
+        </footer>
+      </form>
+      {pending && <PanelDialog title="有未保存的修改" onClose={() => setPending(null)}>
+        <p>离开前要保存到当前列表吗？</p>
+        <footer className="dialog-foot">
+          <button className="btn ghost" onClick={() => setPending(null)}>继续编辑</button>
+          <button className="btn danger" onClick={pending.action}>放弃修改</button>
+          <button className="btn primary" onClick={() => save(pending.action)}>保存并继续</button>
+        </footer>
+      </PanelDialog>}
+      {deleting && <PanelDialog title="确认删除这篇论文？" onClose={() => setDeleting(false)}>
+        <p className="confirm-detail">{initial.title || '未命名论文'}</p>
+        <p>删除会放弃本次编辑。保存到 GitHub 后，仓库中的这条记录也将删除。</p>
+        <footer className="dialog-foot">
+          <button className="btn" onClick={() => setDeleting(false)}>取消</button>
+          <button className="btn danger-solid" onClick={onDelete}>确认删除</button>
+        </footer>
+      </PanelDialog>}
+    </>
   )
 }

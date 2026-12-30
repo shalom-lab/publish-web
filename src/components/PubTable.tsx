@@ -10,14 +10,13 @@ import {
 } from '../lib/columnPrefs'
 import { impactFactorChipStyle } from '../lib/ifChip'
 import { authorInfo, type Issue } from '../lib/insights'
-import { CircleAlert, Copy, Pencil, Trash2 } from 'lucide-react'
+import { CircleAlert, Copy } from 'lucide-react'
 import { fieldText, safeHttpUrl } from '../lib/publicationDetails'
 import { toast } from '../lib/toast'
 
 export type SortDir = 'asc' | 'desc'
 
 const SELECT_WIDTH = 36
-const ACTIONS_WIDTH = 64
 
 interface Props {
   issues: Map<string, Issue[]>
@@ -35,8 +34,6 @@ interface Props {
   onSort: (key: PublicationKey) => void
   onTogglePin: (key: PublicationKey) => void
   onResizeColumn: (key: PublicationKey, width: number) => void
-  onEdit: (pub: Publication) => void
-  onDelete: (id: string) => void
   selectedIds: Set<string>
   onToggleSelect: (id: string) => void
   onToggleSelectAll: () => void
@@ -66,8 +63,6 @@ export function PubTable({
   onSort,
   onTogglePin,
   onResizeColumn,
-  onEdit,
-  onDelete,
   selectedIds,
   onToggleSelect,
   onToggleSelectAll,
@@ -288,43 +283,6 @@ export function PubTable({
     )
   }
 
-  const actionsHeader = (
-    <th
-      className="sticky-col sticky-right actions-col sticky-edge-right"
-      style={{ width: ACTIONS_WIDTH, minWidth: ACTIONS_WIDTH, maxWidth: ACTIONS_WIDTH }}
-    >
-      操作
-    </th>
-  )
-
-  const actionsCell = (pub: Publication) => (
-    <td
-      className="sticky-col sticky-right actions-col sticky-edge-right"
-      style={{ width: ACTIONS_WIDTH, minWidth: ACTIONS_WIDTH, maxWidth: ACTIONS_WIDTH }}
-    >
-      <div className="row-btns">
-        <button
-          type="button"
-          className="btn tiny icon-btn"
-          onClick={() => onEdit(pub)}
-          title="编辑"
-          aria-label="编辑"
-        >
-          <Pencil size={14} />
-        </button>
-        <button
-          type="button"
-          className="btn tiny icon-btn danger"
-          onClick={() => onDelete(pub.id)}
-          title="删除"
-          aria-label="删除"
-        >
-          <Trash2 size={14} />
-        </button>
-      </div>
-    </td>
-  )
-
   return (
     <div className="table-wrap">
       <table className="pub-table">
@@ -333,7 +291,6 @@ export function PubTable({
           {allCols.map((c) => (
             <col key={c.key} className={c.key === 'title' ? 'col-title' : undefined} style={{ width: colWidth(c.key) }} />
           ))}
-          <col style={{ width: ACTIONS_WIDTH }} />
         </colgroup>
         <thead>
           <tr>
@@ -354,7 +311,6 @@ export function PubTable({
             </th>
             {pinnedCols.map((c) => renderHeader(c, true))}
             {scrollCols.map((c) => renderHeader(c, false))}
-            {actionsHeader}
           </tr>
         </thead>
         <tbody>
@@ -364,14 +320,14 @@ export function PubTable({
               aria-current={pub.id === activeId || undefined}
               aria-controls={pub.id === activeId ? 'publication-details' : undefined}
               onClick={(event) => {
-                if ((event.target as Element).closest('button, a, input, .actions-col, .select-col')) return
+                if ((event.target as Element).closest('button, a, input, .select-col')) return
                 onShowDetails(pub.id)
               }}
               onKeyDown={(event) => {
                 if (event.target !== event.currentTarget || !['Enter', ' '].includes(event.key)) return
                 event.preventDefault()
                 onShowDetails(pub.id)
-                requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('#publication-details .btn.primary')?.focus())
+                requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('#publication-details .detail-edit')?.focus())
               }}>
               <td
                 className="sticky-col sticky-left select-col"
@@ -386,12 +342,11 @@ export function PubTable({
               </td>
               {pinnedCols.map((c) => renderDataCell(c, pub, true))}
               {scrollCols.map((c) => renderDataCell(c, pub, false))}
-              {actionsCell(pub)}
             </tr>
           ))}
           {!publications.length && (
             <tr>
-              <td colSpan={allCols.length + 2} className="empty">
+              <td colSpan={allCols.length + 1} className="empty">
                 {filtered ? <>没有匹配的论文。 <button className="btn" onClick={onReset}>清除筛选</button></>
                   : '暂无记录，点击「新增」添加。'}
               </td>

@@ -8,7 +8,8 @@ import { Statistics } from './components/Statistics'
 import { TemplateDialog } from './components/TemplateDialog'
 import { auditRecords, categories, checks, matchesFilters, roles, type Filters, type Inventory } from './lib/insights'
 import { ConfirmDialog } from './components/ConfirmDialog'
-import { EditForm } from './components/EditForm'
+import { EditForm, type EditFormHandle } from './components/EditForm'
+import { PublicationPanel } from './components/PublicationPanel'
 import { PubTable } from './components/PubTable'
 import type { SortDir } from './components/PubTable'
 import { SettingsModal } from './components/SettingsModal'
@@ -116,7 +117,7 @@ export default function App() {
   const [dirty, setDirty] = useState(false)
   const [sortKey, setSortKey] = useState<PublicationKey>('date')
   const [sortDir, setSortDir] = useState<SortDir>('desc')
-  const [pendingDelete, setPendingDelete] = useState<Publication | null>(null)
+  const editor = useRef<EditFormHandle>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [page, setPage] = useState<AppPage>('pubs')
   const [query, setQuery] = useState('')
@@ -242,26 +243,41 @@ export default function App() {
 
   const activeIndex = sortedPublications.findIndex((p) => p.id === activeId)
   const activePub = page === 'pubs' && !loading ? sortedPublications[activeIndex] : undefined
-  const modalDetails = compact && Boolean(activePub)
+  const panelOpen = Boolean(editing || activePub)
+  const modalDetails = compact && panelOpen
+  const isNew = Boolean(editing && !publications.some((pub) => pub.id === editing.id))
+
+  const leaveEditor = useCallback((action?: () => void) => {
+    const proceed = () => {
+      setEditing(null)
+      action?.()
+    }
+    if (editor.current) editor.current.requestLeave(proceed)
+    else proceed()
+  }, [])
 
   const closeDetails = useCallback(() => {
     const row = document.querySelector<HTMLElement>('.pub-table tr[aria-current]')
-    setActiveId(null)
-    requestAnimationFrame(() => row?.focus({ preventScroll: true }))
-  }, [])
+    leaveEditor(() => {
+      setActiveId(null)
+      requestAnimationFrame(() => row?.focus({ preventScroll: true }))
+    })
+  }, [leaveEditor])
 
   useEffect(() => {
-    if (!activePub || settingsOpen || editing || pendingDelete || reloadOpen) return
+    if (!panelOpen || settingsOpen || reloadOpen) return
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.isComposing &&
         !document.querySelector('.col-context-menu, .column-toggle[open], dialog[open]') &&
         !(event.target instanceof HTMLInputElement && event.target.type === 'search' && event.target.value)) {
-        closeDetails()
+        event.preventDefault()
+        if (editing && !isNew) leaveEditor()
+        else closeDetails()
       }
     }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
-  }, [activePub, closeDetails, settingsOpen, editing, pendingDelete, reloadOpen])
+  }, [panelOpen, closeDetails, leaveEditor, settingsOpen, editing, isNew, reloadOpen])
 
   useEffect(() => {
     if (!dirty) return
@@ -279,7 +295,7 @@ export default function App() {
   )
 
   // Keep bulk actions restricted to the current result set.
-  if (activeId && activeIndex < 0) setActiveId(null)
+  if (!editing && activeId && activeIndex < 0) setActiveId(null)
   if (selectedIds.size > selectedPublications.length) {
     setSelectedIds(new Set(selectedPublications.map((p) => p.id)))
   }
@@ -383,13 +399,9 @@ export default function App() {
 
   const handleDelete = (id: string) => {
     markDirty(publications.filter((p) => p.id !== id))
-    setPendingDelete(null)
+    setEditing(null)
+    setActiveId(null)
     toast('已删除（记得保存到 GitHub）')
-  }
-
-  const requestDelete = (id: string) => {
-    const pub = publications.find((p) => p.id === id) ?? null
-    setPendingDelete(pub)
   }
 
   const handleSaveRemote = async () => {
@@ -492,8 +504,10 @@ export default function App() {
           settings={settings}
           onOpenSettings={() => setSettingsOpen(true)}
           page={page}
-          onPage={setPage}
-          busy={saving}
+          onPage={(next) => {
+            if (page !== next) leaveEditor(() => setPage(next))
+          }}
+          busy={saving || Boolean(editing)}
         />
         <header className="hero">
           <h1>{page === 'stats' ? <ChartColumn size={20} /> : <BookOpen size={20} />}
@@ -553,9 +567,12 @@ export default function App() {
               onToggleColumn={toggleColumn}
               onTogglePin={togglePin}
               onReorderColumns={reorderColumns}
-              onAdd={() => {
+              editing={Boolean(editing)}
+              adding={isNew}
+              onAdd={() => leaveEditor(() => {
+                setActiveId(null)
                 setEditing(createEmptyPublication())
-              }}
+              })}
               onSaveRemote={handleSaveRemote}
               onSelectAll={toggleSelectAll}
               selectedCount={selectedPublications.length}
@@ -620,7 +637,7 @@ export default function App() {
           {filterLabels.length > 0 && <div className="applied-filters" inert={modalDetails}>
             <button type="button" onClick={() => setFilterOpen(true)}>{filterLabels.join(' · ')}</button>
           </div>}
-          <div className={activePub ? 'workspace has-detail' : 'workspace'}>
+          <div className={panelOpen ? 'workspace has-detail' : 'workspace'}>
             <div className="table-area" inert={modalDetails}>
               {loading ? (
                 <p className="loading">正在加载论文…</p>
@@ -629,7 +646,9 @@ export default function App() {
               ) : (
                 <PubTable
                   activeId={activeId}
-                  onShowDetails={setActiveId}
+                  onShowDetails={(id) => {
+                    if (editing?.id !== id) leaveEditor(() => setActiveId(id))
+                  }}
                   issues={issues}
                   filtered={filterLabels.length > 0 || Boolean(query.trim()) || category !== categories[0]}
                   onReset={resetFilters}
@@ -643,8 +662,6 @@ export default function App() {
                   onSort={handleSort}
                   onTogglePin={togglePin}
                   onResizeColumn={resizeColumn}
-                  onEdit={setEditing}
-                  onDelete={requestDelete}
                   selectedIds={selectedIds}
                   onToggleSelect={toggleSelect}
                   onToggleSelectAll={toggleSelectAll}
@@ -652,21 +669,40 @@ export default function App() {
                 />
               )}
             </div>
-            {activePub && (
-              <PublicationDetails
-                publication={activePub}
-                issues={issues.get(activePub.id) ?? []}
-                settings={settings}
-                onEdit={setEditing}
-                onTemplate={() => setTemplatePubs([activePub])}
-                onUpdate={handleSaveLocal}
-                index={activeIndex}
-                count={sortedPublications.length}
-                onNavigate={(index) => setActiveId(sortedPublications[index].id)}
-                onClose={closeDetails}
-                onOpenPdf={openPdf}
+            {panelOpen && (
+              <PublicationPanel
+                label={editing ? (isNew ? '新增论文' : '编辑论文') : '论文详情'}
                 compact={compact}
-              />
+                onClose={closeDetails}
+              >
+                {editing ? (
+                  <EditForm
+                    key={editing.id}
+                    ref={editor}
+                    initial={editing}
+                    publications={publications}
+                    isNew={isNew}
+                    onCancel={() => setEditing(null)}
+                    onClose={closeDetails}
+                    onSave={handleSaveLocal}
+                    onDelete={() => handleDelete(editing.id)}
+                  />
+                ) : activePub && (
+                  <PublicationDetails
+                    publication={activePub}
+                    issues={issues.get(activePub.id) ?? []}
+                    settings={settings}
+                    onEdit={setEditing}
+                    onTemplate={() => setTemplatePubs([activePub])}
+                    index={activeIndex}
+                    count={sortedPublications.length}
+                    onNavigate={(index) => setActiveId(sortedPublications[index].id)}
+                    onClose={closeDetails}
+                    onOpenPdf={openPdf}
+                    compact={compact}
+                  />
+                )}
+              </PublicationPanel>
             )}
           </div>
         </>
@@ -689,25 +725,6 @@ export default function App() {
         }}
       />
 
-      <ConfirmDialog
-        open={Boolean(pendingDelete)}
-        title="确认删除这篇论文？"
-        message="删除后可在「保存到 GitHub」前通过重新加载恢复（未同步时）。"
-        detail={pendingDelete?.title}
-        confirmLabel="确认删除"
-        cancelLabel="再想想"
-        onCancel={() => setPendingDelete(null)}
-        onConfirm={() => {
-          if (pendingDelete) handleDelete(pendingDelete.id)
-        }}
-      />
-
-      {editing && <EditForm
-        initial={editing}
-        publications={publications}
-        onClose={() => setEditing(null)}
-        onSave={handleSaveLocal}
-      />}
       <SettingsModal
         open={settingsOpen}
         settings={settings}

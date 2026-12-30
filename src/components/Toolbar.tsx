@@ -9,6 +9,8 @@ interface Props {
   onQuery: (value: string) => void
   onReload: () => void
   loading: boolean
+  adding: boolean
+  editing: boolean
   onClearSelection: () => void
   columns: ColumnDef[]
   visible: Set<PublicationKey>
@@ -34,7 +36,7 @@ interface Props {
 }
 
 export function Toolbar({
-  filters, onTemplate, query, onQuery, onReload, loading, onClearSelection,
+  filters, onTemplate, query, onQuery, onReload, loading, adding, editing, onClearSelection,
   columns,
   visible,
   pinned,
@@ -59,8 +61,8 @@ export function Toolbar({
 }: Props) {
   const hasSelection = selectedCount > 0
   const allSelected = totalCount > 0 && selectedCount === totalCount
-  const remoteDisabled = loading || !canSave || saving || !dirty
-  const remoteTitle = !canSave
+  const remoteDisabled = editing || loading || !canSave || saving || !dirty
+  const remoteTitle = editing ? '请先完成右侧编辑' : !canSave
     ? '请先连接仓库'
     : saving
       ? '正在写入 GitHub…'
@@ -78,7 +80,7 @@ export function Toolbar({
       {filters}
       <span className="result-count" aria-live="polite">{totalCount} 篇</span>
       <div className="toolbar-group toolbar-end">
-        <button type="button" className="btn primary" disabled={loading || !canSave} onClick={onAdd}>
+        <button type="button" className="btn primary" disabled={adding || loading || !canSave} onClick={onAdd}>
           <Plus size={15} />新增
         </button>
         <button
@@ -88,9 +90,9 @@ export function Toolbar({
           disabled={remoteDisabled}
           title={remoteTitle}
         >
-          {saving ? '保存中…' : dirty ? '保存到 GitHub' : loading ? '加载中…' : canSave ? '已同步' : '未连接'}
+          {saving ? '保存中…' : editing ? '编辑中' : dirty ? '保存到 GitHub' : loading ? '加载中…' : canSave ? '已同步' : '未连接'}
         </button>
-        <button type="button" className="btn" title="重新加载" aria-label="重新加载" disabled={loading || saving} onClick={onReload}>
+        <button type="button" className="btn" title="重新加载" aria-label="重新加载" disabled={editing || loading || saving} onClick={onReload}>
           <RefreshCw size={14} />
         </button>
         <ColumnToggle

@@ -12,6 +12,28 @@ export function splitAuthorList(authors: string): string[] {
     .filter(Boolean)
 }
 
+/** Keep inferred values in sync without replacing manual corrections. */
+export function updateAuthors(pub: Publication, authors: string): Publication {
+  const before = splitAuthorList(pub.authors)
+  const after = splitAuthorList(authors)
+  return {
+    ...pub,
+    authors,
+    firstAuthor: !pub.firstAuthor || pub.firstAuthor === before[0] ? after[0] ?? '' : pub.firstAuthor,
+    authorTotal: pub.authorTotal == null || pub.authorTotal === before.length ? after.length || null : pub.authorTotal,
+  }
+}
+
+export function updateAuthorship(pub: Publication, key: 'isFirstAuthor' | 'coFirst', checked: boolean): Publication {
+  const isFirstAuthor = key === 'isFirstAuthor' ? checked : checked || pub.isFirstAuthor
+  const coFirst = key === 'coFirst' ? checked : checked && pub.coFirst
+  let firstAuthorRank = pub.firstAuthorRank
+  if (!isFirstAuthor) firstAuthorRank = ''
+  else if (!coFirst) firstAuthorRank = '1/1'
+  else if (!firstAuthorRank || firstAuthorRank === '1/1') firstAuthorRank = '1/2'
+  return { ...pub, isFirstAuthor, coFirst, firstAuthorRank }
+}
+
 export function lastAuthor(authors: string): string {
   const list = splitAuthorList(authors)
   return list[list.length - 1] ?? ''

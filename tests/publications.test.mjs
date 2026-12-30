@@ -12,7 +12,7 @@ after(() => vite.close())
 const { auditRecords, authorInfo, impactBands, matchesFilters, zoneOf, isSci } =
   await vite.ssrLoadModule('/src/lib/insights.ts')
 const { formatRecord, presets } = await vite.ssrLoadModule('/src/lib/templates.ts')
-const { applyPublicationEdit, createEmptyPublication, syncDerivedFields } =
+const { applyPublicationEdit, createEmptyPublication, syncDerivedFields, updateAuthors, updateAuthorship } =
   await vite.ssrLoadModule('/src/lib/publication.ts')
 
 const paper = {
@@ -77,11 +77,36 @@ test('duplicates are flagged on both records, PDF checks require a complete inve
   assert.deepEqual(auditRecords([paper], paths).get(paper.id), [])
 })
 
-test('inline changes refresh derived fields and preserve imported RIS', () => {
+test('form changes refresh derived fields and preserve imported RIS', () => {
   const initial = syncDerivedFields(paper)
   const next = applyPublicationEdit(initial, { ...initial, date: '2026-02' })
   assert.equal(next.year, '2026')
   assert.match(next.ris, /PY  - 2026/)
   const imported = { ...initial, ris: 'custom RIS' }
   assert.equal(applyPublicationEdit(imported, { ...imported, title: 'new title' }).ris, imported.ris)
+})
+
+test('author edits update inferred fields without overwriting manual values', () => {
+  const first = updateAuthors(createEmptyPublication(), '张三，李四；王五')
+  assert.equal(first.firstAuthor, '张三')
+  assert.equal(first.authorTotal, 3)
+  const second = updateAuthors(first, 'Li X, Wang Y')
+  assert.equal(second.firstAuthor, 'Li X')
+  assert.equal(second.authorTotal, 2)
+  const custom = updateAuthors({ ...second, firstAuthor: 'X. Li', authorTotal: 10 }, 'Wang Y')
+  assert.equal(custom.firstAuthor, 'X. Li')
+  assert.equal(custom.authorTotal, 10)
+  assert.equal(updateAuthors(second, '').authorTotal, null)
+})
+
+test('co-first authorship is linked to first author rank', () => {
+  const first = updateAuthorship(createEmptyPublication(), 'isFirstAuthor', true)
+  assert.equal(first.firstAuthorRank, '1/1')
+  const shared = updateAuthorship(first, 'coFirst', true)
+  assert.equal(shared.firstAuthorRank, '1/2')
+  assert.equal(updateAuthorship(shared, 'coFirst', false).firstAuthorRank, '1/1')
+  const removed = updateAuthorship(shared, 'isFirstAuthor', false)
+  assert.equal(removed.coFirst, false)
+  assert.equal(removed.firstAuthorRank, '')
+  assert.equal(updateAuthorship(removed, 'coFirst', true).isFirstAuthor, true)
 })
