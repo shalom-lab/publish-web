@@ -77,7 +77,8 @@ function repoCoords(settings: GithubSettings): { owner: string; name: string; to
 
 function shortErr(status: number, body: string, path = DATA_PATH): string {
   const clipped = body.replace(/\s+/g, ' ').slice(0, 180)
-  if (status === 401 || status === 403) return `鉴权失败 (${status})，请检查 Token 权限与仓库名`
+  if (status === 409) return '远端论文已更新，本次未保存。请先备份本地修改，再重新加载。'
+  if (status === 401 || status === 403) return '无法访问仓库，请检查 Token 权限与仓库名'
   if (status === 404) return `未找到文件 (${status})：${path}`
   return `请求失败 (${status}): ${clipped}`
 }
@@ -214,17 +215,17 @@ export async function savePublicationsJson(
   sha: string | null,
 ): Promise<string> {
   const content = JSON.stringify(data, null, 2) + '\n'
-  let currentSha = sha
-  if (!currentSha) {
-    const file = await getFileContent(settings)
-    currentSha = file.sha
-  }
-  try {
-    return await putFileContent(settings, content, currentSha, 'chore: update publications.json via BYOK')
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : ''
-    if (!msg.includes('(409)')) throw err
-    const file = await getFileContent(settings)
-    return putFileContent(settings, content, file.sha, 'chore: update publications.json via BYOK')
-  }
+  if (!sha) throw new Error('请先加载论文，再保存修改')
+  return putFileContent(settings, content, sha, 'chore: update publications.json via BYOK')
+}
+
+/** Only compare paths when GitHub returned the complete tree. */
+export async function loadPdfInventory(settings: GithubSettings): Promise<Set<string>> {
+  const { owner, name, token } = repoCoords(settings)
+  const res = await fetch(`https://api.github.com/repos/${owner}/${name}/git/trees/${BRANCH}?recursive=1`,
+    { headers: authHeaders(token) })
+  if (!res.ok) throw new Error('无法核对文件')
+  const data = await res.json() as { truncated: boolean; tree: { type: string; path: string }[] }
+  if (data.truncated || !Array.isArray(data.tree)) throw new Error('文件列表不完整')
+  return new Set(data.tree.filter((file) => file.type === 'blob').map((file) => file.path))
 }

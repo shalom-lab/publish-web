@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { Columns3 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import type { ColumnDef, PublicationKey } from '../types'
 
 interface Props {
@@ -21,9 +22,29 @@ export function ColumnToggle({
   const dragFrom = useRef<number | null>(null)
   const [overIndex, setOverIndex] = useState<number | null>(null)
 
+  const root = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    const close = (event: Event) => {
+      const el = root.current
+      if (!el?.open) return
+      if (event instanceof KeyboardEvent) {
+        if (event.key !== 'Escape') return
+        event.stopPropagation()
+        el.querySelector('summary')?.focus()
+      } else if (el.contains(event.target as Node)) return
+      el.open = false
+    }
+    document.addEventListener('pointerdown', close)
+    document.addEventListener('keydown', close)
+    return () => {
+      document.removeEventListener('pointerdown', close)
+      document.removeEventListener('keydown', close)
+    }
+  }, [])
+
   return (
-    <details className="column-toggle">
-      <summary>列显隐</summary>
+    <details className="column-toggle" ref={root}>
+      <summary><Columns3 size={14} />列设置</summary>
       <div className="column-toggle-panel">
         <p className="column-toggle-hint">拖动手柄调序 · 图钉固定左列（表头也可右键）</p>
         {columns.map((c, index) => {
@@ -69,6 +90,7 @@ export function ColumnToggle({
                 <input
                   type="checkbox"
                   checked={visible.has(c.key)}
+                  disabled={visible.has(c.key) && visible.size === 1}
                   onChange={() => onToggle(c.key)}
                 />
                 {c.label}

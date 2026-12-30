@@ -7,11 +7,14 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test": "node --test tests/publications.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
     "file-saver": "^2.0.5",
     "jszip": "^3.10.2",
+    "lucide-react": "^1.91.0",
+    "pdfjs-dist": "^5.7.284",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-markdown": "^10.1.0",

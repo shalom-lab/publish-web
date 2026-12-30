@@ -1,38 +1,35 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Publication } from '../types'
 import { buildPdfPaths } from '../lib/pdfName'
 import { generateRis } from '../lib/ris'
-import { syncDerivedFields } from '../lib/publication'
+import { auditRecords } from '../lib/insights'
+import { ConfirmDialog } from './ConfirmDialog'
+import { applyPublicationEdit } from '../lib/publication'
 
 interface Props {
-  open: boolean
-  initial: Publication | null
+  publications: Publication[]
+  initial: Publication
   onClose: () => void
   onSave: (pub: Publication) => void
 }
 
-export function EditForm({ open, initial, onClose, onSave }: Props) {
-  const [form, setForm] = useState<Publication | null>(null)
-  const [baseline, setBaseline] = useState<Publication | null>(null)
-
-  useEffect(() => {
-    if (open && initial) {
-      const snap = { ...initial }
-      setForm(snap)
-      setBaseline(snap)
-    }
-  }, [open, initial])
-
-  const dirty = useMemo(() => {
-    if (!form || !baseline) return false
-    return JSON.stringify(form) !== JSON.stringify(baseline)
-  }, [form, baseline])
-
-  if (!open || !form) return null
+export function EditForm({ publications, initial, onClose, onSave }: Props) {
+  const [form, setForm] = useState(initial)
+  const [discard, setDiscard] = useState(false)
+  const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(initial), [form, initial])
+  const duplicates = useMemo(() => {
+    const others = publications.filter((p) => p.id !== initial.id)
+    return auditRecords([...others, form], 'unavailable').get(form.id)?.filter((item) => item.kind === 'duplicate')
+  }, [publications, initial.id, form])
+  const requestClose = () => dirty ? setDiscard(true) : onClose()
 
   const set = <K extends keyof Publication>(key: K, value: Publication[K]) => {
-    setForm((prev) => (prev ? { ...prev, [key]: value } : prev))
+    setForm((prev) => ({
+      ...prev,
+      [key]: value,
+      ...(key === 'date' ? { year: String(value).match(/\d{4}/)?.[0] ?? '' } : {}),
+    }))
   }
 
   const fillPdfNames = () => {
@@ -47,18 +44,21 @@ export function EditForm({ open, initial, onClose, onSave }: Props) {
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (!dirty) return
-    onSave(syncDerivedFields(form))
+    onSave(applyPublicationEdit(initial, form))
   }
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop" onClick={requestClose}>
       <div className="modal wide edit-modal" onClick={(e) => e.stopPropagation()}>
         <header className="modal-header">
           <h2>{initial?.title ? '编辑论文' : '新增论文'}</h2>
-          <button type="button" className="btn ghost" onClick={onClose}>
+          <button type="button" className="btn ghost" onClick={requestClose}>
             关闭
           </button>
         </header>
+        {duplicates && duplicates.length > 0 && <p className="audit-warning" role="status">
+          疑似重复 · {duplicates.map((issue) => issue.message).join('，')}
+        </p>}
         <form className="edit-form" onSubmit={submit}>
           <div className="form-grid edit-form-body">
             <label>
@@ -124,6 +124,7 @@ export function EditForm({ open, initial, onClose, onSave }: Props) {
                       ? {
                           ...prev,
                           isFirstAuthor: checked,
+                          coFirst: checked && prev.coFirst,
                           firstAuthorRank: checked
                             ? prev.firstAuthorRank || (prev.coFirst ? '1/2' : '1/1')
                             : '',
@@ -146,7 +147,9 @@ export function EditForm({ open, initial, onClose, onSave }: Props) {
                           ...prev,
                           coFirst: checked,
                           isFirstAuthor: checked ? true : prev.isFirstAuthor,
-                          firstAuthorRank: checked ? prev.firstAuthorRank || '1/2' : prev.isFirstAuthor ? '1/1' : '',
+                          firstAuthorRank: checked
+                            ? (prev.firstAuthorRank && prev.firstAuthorRank !== '1/1' ? prev.firstAuthorRank : '1/2')
+                            : prev.isFirstAuthor ? '1/1' : '',
                         }
                       : prev,
                   )
@@ -248,7 +251,7 @@ export function EditForm({ open, initial, onClose, onSave }: Props) {
             </label>
           </div>
           <div className="edit-form-footer">
-            <button type="button" className="btn ghost footer-cancel" onClick={onClose}>
+            <button type="button" className="btn ghost footer-cancel" onClick={requestClose}>
               取消
             </button>
             <button
@@ -261,6 +264,16 @@ export function EditForm({ open, initial, onClose, onSave }: Props) {
             </button>
           </div>
         </form>
+        <ConfirmDialog
+          open={discard}
+          title="放弃编辑？"
+          message="本次修改尚未保存，关闭后将丢失。"
+          hint=""
+          cancelLabel="继续编辑"
+          confirmLabel="放弃修改"
+          onCancel={() => setDiscard(false)}
+          onConfirm={onClose}
+        />
       </div>
     </div>
   )

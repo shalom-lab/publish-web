@@ -1,3 +1,4 @@
+import { subscribeToasts } from '../lib/toast'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 
@@ -6,25 +7,23 @@ interface ToastItem {
   message: string
 }
 
-let pushToast: ((message: string) => void) | null = null
-
-export function toast(message: string): void {
-  pushToast?.(message)
-}
-
 export function ToastHost(): ReactNode {
   const [items, setItems] = useState<ToastItem[]>([])
 
   useEffect(() => {
-    pushToast = (message: string) => {
+    const timers = new Set<number>()
+    const unsubscribe = subscribeToasts((message) => {
       const id = Date.now() + Math.random()
-      setItems((prev) => [...prev, { id, message }])
-      window.setTimeout(() => {
+      setItems((prev) => [...prev.filter((item) => item.message !== message), { id, message }])
+      const timer = window.setTimeout(() => {
+        timers.delete(timer)
         setItems((prev) => prev.filter((t) => t.id !== id))
       }, 2800)
-    }
+      timers.add(timer)
+    })
     return () => {
-      pushToast = null
+      unsubscribe()
+      timers.forEach((timer) => window.clearTimeout(timer))
     }
   }, [])
 

@@ -1,13 +1,19 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AuthGate } from './components/AuthGate'
 import { BioView } from './components/BioView'
-import { ColumnToggle } from './components/ColumnToggle'
+import { PublicationDetails } from './components/PublicationDetails'
+import { BookOpen, ChartColumn, SlidersHorizontal, X } from 'lucide-react'
+import { FiltersDialog } from './components/FiltersDialog'
+import { Statistics } from './components/Statistics'
+import { TemplateDialog } from './components/TemplateDialog'
+import { auditRecords, categories, checks, matchesFilters, roles, type Filters, type Inventory } from './lib/insights'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { EditForm } from './components/EditForm'
 import { PubTable } from './components/PubTable'
 import type { SortDir } from './components/PubTable'
 import { SettingsModal } from './components/SettingsModal'
-import { ToastHost, toast } from './components/Toast'
+import { ToastHost } from './components/Toast'
+import { toast } from './lib/toast'
 import { Toolbar } from './components/Toolbar'
 import { TopBar, type AppPage } from './components/TopBar'
 import {
@@ -17,19 +23,20 @@ import {
 } from './lib/columnPrefs'
 import { downloadAllRis, downloadPdfZip, exportExcel, publicationsToCsv, publicationsToRis } from './lib/export'
 import { copyText } from './lib/copy'
+import { publicationText } from './lib/publicationDetails'
 import {
   clearSettings,
   DEFAULT_REPO,
   fetchPdfFromRepo,
   loadBioMarkdown,
   loadPublicationsJson,
+  loadPdfInventory,
   loadSettings,
   parseRepo,
   savePublicationsJson,
 } from './lib/github'
 import { createEmptyPublication, dateSortKey, lastAuthor, splitPubmedAndOnline, defaultFirstAuthorRank, syncDerivedFields } from './lib/publication'
 import type { GithubSettings, Publication, PublicationKey } from './types'
-import { BIO_PATH, DATA_PATH } from './types'
 
 type LegacyPublication = Publication & { totalAuthors?: number | null }
 
@@ -46,11 +53,14 @@ function normalizePublication(raw: LegacyPublication): Publication {
   const merged: Publication = {
     ...base,
     ...rest,
+    id: raw.id || base.id,
+    journal: raw.journal ?? '',
+    authors: raw.authors ?? '',
     date,
     authorTotal,
     ...links,
     correspondingAuthor,
-    isFirstAuthor: raw.isFirstAuthor ?? raw.rank === 1,
+    isFirstAuthor: raw.coFirst || (raw.isFirstAuthor ?? raw.rank === 1),
     isCorresponding: raw.isCorresponding ?? false,
     coFirst: raw.coFirst ?? false,
     volume: raw.volume ?? '',
@@ -75,9 +85,9 @@ function comparePubs(a: Publication, b: Publication, key: PublicationKey, dir: S
     return mul * (Number(na) - Number(nb))
   }
   if (key === 'impactFactor' || key === 'citations') {
-    const na = parseFloat(String(a[key] || '')) || -1
-    const nb = parseFloat(String(b[key] || '')) || -1
-    return mul * (na - nb)
+    const na = parseFloat(String(a[key]))
+    const nb = parseFloat(String(b[key]))
+    return mul * ((Number.isFinite(na) ? na : -1) - (Number.isFinite(nb) ? nb : -1))
   }
   if (key === 'coFirst' || key === 'isFirstAuthor' || key === 'isCorresponding') {
     return mul * (Number(a[key]) - Number(b[key]))
@@ -89,18 +99,16 @@ function comparePubs(a: Publication, b: Publication, key: PublicationKey, dir: S
 
 export default function App() {
   const [settings, setSettings] = useState<GithubSettings>(() => loadSettings())
-  const [unlocked, setUnlocked] = useState(() => Boolean(loadSettings().token))
+  const [unlocked, setUnlocked] = useState(Boolean(settings.token))
   const [publications, setPublications] = useState<Publication[]>([])
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(unlocked)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [editing, setEditing] = useState<Publication | null>(null)
-  const [editOpen, setEditOpen] = useState(false)
-  const [columnOrder, setColumnOrder] = useState<PublicationKey[]>(() => loadColumnPrefs().order)
-  const [visible, setVisible] = useState<Set<PublicationKey>>(() => {
-    return new Set(loadColumnPrefs().visible)
-  })
-  const [pinned, setPinned] = useState<PublicationKey[]>(() => loadColumnPrefs().pinned)
-  const [widths, setWidths] = useState(() => loadColumnPrefs().widths)
+  const [prefs] = useState(loadColumnPrefs)
+  const [columnOrder, setColumnOrder] = useState(prefs.order)
+  const [visible, setVisible] = useState(() => new Set(prefs.visible))
+  const [pinned, setPinned] = useState(prefs.pinned)
+  const [widths, setWidths] = useState(prefs.widths)
   const orderedColumns = useMemo(() => columnsInOrder(columnOrder), [columnOrder])
   const pinnedSet = useMemo(() => new Set(pinned), [pinned])
   const [saving, setSaving] = useState(false)
@@ -111,6 +119,23 @@ export default function App() {
   const [pendingDelete, setPendingDelete] = useState<Publication | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [page, setPage] = useState<AppPage>('pubs')
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState(categories[0])
+  const [filters, setFilters] = useState<Filters>({})
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [templatePubs, setTemplatePubs] = useState<Publication[] | null>(null)
+  const [inventory, setInventory] = useState<Inventory>('loading')
+  const issues = useMemo(() => auditRecords(publications, inventory), [publications, inventory])
+  const [activeId, setActiveId] = useState<string | null>(null)
+  useEffect(() => {
+    document.title = { pubs: '发表论文管理', stats: '成果统计 · 发表论文管理', bio: '简介 · 发表论文管理' }[page]
+  }, [page])
+  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 900px)').matches)
+  const [reloadOpen, setReloadOpen] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const dataRequest = useRef(0)
+  const bioRequest = useRef(0)
+  const revision = useRef(0)
   const [bio, setBio] = useState('')
   const [bioLoading, setBioLoading] = useState(false)
   const [bioError, setBioError] = useState('')
@@ -121,15 +146,18 @@ export default function App() {
       setBioError('')
       return
     }
+    const request = ++bioRequest.current
     setBioLoading(true)
     setBioError('')
     try {
-      setBio(await loadBioMarkdown(s))
+      const markdown = await loadBioMarkdown(s)
+      if (request === bioRequest.current) setBio(markdown)
     } catch (err) {
+      if (request !== bioRequest.current) return
       setBio('')
       setBioError(err instanceof Error ? err.message : '简介加载失败')
     } finally {
-      setBioLoading(false)
+      if (request === bioRequest.current) setBioLoading(false)
     }
   }, [])
 
@@ -140,48 +168,121 @@ export default function App() {
       setFileSha(null)
       return
     }
+    const request = ++dataRequest.current
     setLoading(true)
+    setLoadError('')
     try {
       const { publications: raw, sha } = await loadPublicationsJson(s)
+      if (request !== dataRequest.current) return
       if (!Array.isArray(raw)) throw new Error('数据格式错误：应为数组')
       setPublications((raw as Publication[]).map(normalizePublication))
       setFileSha(sha)
       setDirty(false)
       setUnlocked(true)
-      toast('已通过 BYOK 加载数据')
+      setActiveId(null)
+      setSelectedIds(new Set())
       void fetchBio(s)
+      setInventory('loading')
+      void loadPdfInventory(s).then(
+        (paths) => { if (request === dataRequest.current) setInventory(paths) },
+        () => { if (request === dataRequest.current) setInventory('unavailable') },
+      )
     } catch (err) {
-      setPublications([])
-      setFileSha(null)
-      toast(err instanceof Error ? err.message : '加载失败')
+      if (request !== dataRequest.current) return
+      const message = err instanceof Error ? err.message : '加载失败'
+      setLoadError(message)
+      toast(message)
     } finally {
-      setLoading(false)
+      if (request === dataRequest.current) setLoading(false)
     }
   }, [fetchBio])
 
   useEffect(() => {
+    const media = window.matchMedia('(max-width: 900px)')
+    const resize = () => setCompact(media.matches)
+    media.addEventListener('change', resize)
     const s = loadSettings()
-    setSettings(s)
-    if (s.token) void fetchData(s)
+    const timer = window.setTimeout(() => {
+      if (s.token) void fetchData(s)
+    }, 0)
+    return () => {
+      media.removeEventListener('change', resize)
+      window.clearTimeout(timer)
+    }
   }, [fetchData])
 
-  const sortedPublications = useMemo(
-    () => [...publications].sort((a, b) => comparePubs(a, b, sortKey, sortDir)),
-    [publications, sortKey, sortDir],
-  )
+  const resetFilters = () => {
+    setQuery('')
+    setCategory(categories[0])
+    setFilters({})
+  }
+
+  const filterLabels = [
+    filters.from && '从 ' + filters.from + ' 年', filters.to && '至 ' + filters.to + ' 年',
+    filters.zone, filters.band, filters.role && roles[filters.role], filters.journal,
+    filters.min && 'IF ≥ ' + filters.min, filters.max && 'IF ≤ ' + filters.max,
+    filters.check && checks[filters.check],
+  ].filter(Boolean)
+
+  const searched = useMemo(() => {
+    const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean)
+    return publications.filter((pub) => {
+      if (!category.matches(pub)) return false
+      if (!words.length) return true
+      const text = [pub.title, pub.authors, pub.firstAuthor, pub.correspondingAuthor, pub.journal,
+        pub.year, pub.date, pub.online, pub.pubmed, pub.indexing, pub.cas].join(' ').toLowerCase()
+      return words.every((word) => text.includes(word))
+    })
+  }, [publications, query, category])
+
+  const sortedPublications = useMemo(() => searched
+    .filter((pub) => matchesFilters(pub, filters, issues.get(pub.id) ?? []))
+    .sort((a, b) => comparePubs(a, b, sortKey, sortDir)),
+  [searched, filters, issues, sortKey, sortDir])
+
+  const activeIndex = sortedPublications.findIndex((p) => p.id === activeId)
+  const activePub = page === 'pubs' && !loading ? sortedPublications[activeIndex] : undefined
+  const modalDetails = compact && Boolean(activePub)
+
+  const closeDetails = useCallback(() => {
+    const row = document.querySelector<HTMLElement>('.pub-table tr[aria-current]')
+    setActiveId(null)
+    requestAnimationFrame(() => row?.focus({ preventScroll: true }))
+  }, [])
+
+  useEffect(() => {
+    if (!activePub || settingsOpen || editing || pendingDelete || reloadOpen) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.isComposing &&
+        !document.querySelector('.col-context-menu, .column-toggle[open], dialog[open]') &&
+        !(event.target instanceof HTMLInputElement && event.target.type === 'search' && event.target.value)) {
+        closeDetails()
+      }
+    }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [activePub, closeDetails, settingsOpen, editing, pendingDelete, reloadOpen])
+
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = true
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
 
   const selectedPublications = useMemo(
     () => sortedPublications.filter((p) => selectedIds.has(p.id)),
     [sortedPublications, selectedIds],
   )
 
-  useEffect(() => {
-    const valid = new Set(publications.map((p) => p.id))
-    setSelectedIds((prev) => {
-      const next = new Set([...prev].filter((id) => valid.has(id)))
-      return next.size === prev.size ? prev : next
-    })
-  }, [publications])
+  // Keep bulk actions restricted to the current result set.
+  if (activeId && activeIndex < 0) setActiveId(null)
+  if (selectedIds.size > selectedPublications.length) {
+    setSelectedIds(new Set(selectedPublications.map((p) => p.id)))
+  }
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
@@ -206,7 +307,7 @@ export default function App() {
     }
   }
 
-  const canSave = Boolean(parseRepo(settings.repo).owner && parseRepo(settings.repo).name && settings.token && unlocked)
+  const canSave = Boolean(parseRepo(settings.repo).owner && parseRepo(settings.repo).name && settings.token && unlocked && fileSha)
 
   const persistColumnPrefs = useCallback(
     (
@@ -261,6 +362,7 @@ export default function App() {
   }
 
   const markDirty = useCallback((next: Publication[]) => {
+    revision.current++
     setPublications(next)
     setDirty(true)
   }, [])
@@ -271,7 +373,10 @@ export default function App() {
       ? publications.map((p) => (p.id === pub.id ? pub : p))
       : [pub, ...publications]
     markDirty(next)
-    setEditOpen(false)
+    if (!exists) {
+      resetFilters()
+      setActiveId(pub.id)
+    }
     setEditing(null)
     toast(exists ? '已更新（记得保存到 GitHub）' : '已新增（记得保存到 GitHub）')
   }
@@ -290,15 +395,16 @@ export default function App() {
   const handleSaveRemote = async () => {
     if (!canSave) {
       setSettingsOpen(true)
-      toast('请先配置 BYOK')
+      toast('请先连接仓库')
       return
     }
+    const savingRevision = revision.current
     setSaving(true)
     try {
       const sha = await savePublicationsJson(settings, publications, fileSha)
       setFileSha(sha)
-      setDirty(false)
-      toast(`已写入 GitHub: ${DATA_PATH}`)
+      if (revision.current === savingRevision) setDirty(false)
+      toast(revision.current === savingRevision ? '已保存到 GitHub' : '已保存，后续修改仍待同步')
     } catch (err) {
       toast(err instanceof Error ? err.message : '保存失败')
     } finally {
@@ -307,6 +413,15 @@ export default function App() {
   }
 
   const lockSession = () => {
+    dataRequest.current++
+    bioRequest.current++
+    setLoading(false)
+    setBioLoading(false)
+    setActiveId(null)
+    setInventory('unavailable')
+    setTemplatePubs(null)
+    setFilterOpen(false)
+    resetFilters()
     clearSettings()
     setSettings({ repo: DEFAULT_REPO, token: '' })
     setUnlocked(false)
@@ -341,13 +456,7 @@ export default function App() {
     })()
   }
 
-  const stats = useMemo(() => {
-    const total = publications.length
-    const sci = publications.filter((p) => /SCI/i.test(p.indexing)).length
-    const first = publications.filter((p) => p.isFirstAuthor).length
-    const corresponding = publications.filter((p) => p.isCorresponding).length
-    return { total, sci, first, corresponding }
-  }, [publications])
+  const counts = useMemo(() => categories.map((c) => publications.filter(c.matches).length), [publications])
 
   if (!unlocked) {
     return (
@@ -378,44 +487,42 @@ export default function App() {
 
   return (
     <div className="app">
-      <TopBar
-        settings={settings}
-        onOpenSettings={() => setSettingsOpen(true)}
-        page={page}
-        onPage={setPage}
-      />
-      <header className="hero">
-        <div>
-          <p className="eyebrow">{page === 'pubs' ? 'Publication Manager · BYOK' : 'Bio · BYOK'}</p>
-          <h1>{page === 'pubs' ? '发表论文管理' : '简介'}</h1>
-          <p className="sub">
-            {page === 'pubs'
-              ? '数据仅在本地 Token 鉴权后经 GitHub API 加载，页面不托管论文 JSON。'
-              : <>来自数据仓 <code>{BIO_PATH}</code>。代码块可复制，字数在右下角。</>}
-          </p>
-        </div>
-        {page === 'pubs' ? <div className="stats">
-          <div>
-            <strong>{stats.total}</strong>
-            <span>篇</span>
-          </div>
-          <div>
-            <strong>{stats.sci}</strong>
-            <span>SCI</span>
-          </div>
-          <div>
-            <strong>{stats.first}</strong>
-            <span>一作</span>
-          </div>
-          <div>
-            <strong>{stats.corresponding}</strong>
-            <span>通讯</span>
-          </div>
-          {dirty && <div className="dirty-badge">未同步</div>}
-        </div> : null}
-      </header>
+      <div inert={modalDetails}>
+        <TopBar
+          settings={settings}
+          onOpenSettings={() => setSettingsOpen(true)}
+          page={page}
+          onPage={setPage}
+          busy={saving}
+        />
+        <header className="hero">
+          <h1>{page === 'stats' ? <ChartColumn size={20} /> : <BookOpen size={20} />}
+            {{ pubs: '发表论文管理', stats: '成果统计', bio: '简介' }[page]}
+          </h1>
+          {page === 'pubs' && (
+            <div className="stats" role="group" aria-label="筛选论文">
+              {categories.map((item, i) => (
+                <button type="button" key={item.label} aria-pressed={category === item}
+                  onClick={() => setCategory(category === item ? categories[0] : item)}>
+                  {item.label} <strong>{counts[i]}</strong>
+                </button>
+              ))}
+            </div>
+          )}
+        </header>
+      </div>
 
-      {page === 'bio' ? (
+      {page === 'stats' ? (
+        loading ? <p className="loading">正在加载论文…</p> :
+          !fileSha && loadError ? <p className="loading">{loadError}</p> :
+            <Statistics publications={publications} onBrowse={(next, cat = 0) => {
+              setQuery('')
+              setActiveId(null)
+              setFilters(next)
+              setCategory(categories[cat])
+              setPage('pubs')
+            }} />
+      ) : page === 'bio' ? (
         <BioView
           markdown={bio}
           loading={bioLoading}
@@ -423,122 +530,164 @@ export default function App() {
           onReload={() => void fetchBio(settings)}
         />
       ) : (
-      <>
-      <Toolbar
-        columns={orderedColumns}
-        visible={visible}
-        pinned={pinnedSet}
-        onToggleColumn={toggleColumn}
-        onTogglePin={togglePin}
-        onReorderColumns={reorderColumns}
-        onAdd={() => {
-          setEditing(createEmptyPublication())
-          setEditOpen(true)
+        <>
+          <div inert={modalDetails}>
+            <Toolbar
+              filters={<div className="filter-actions">
+                <button type="button" className="btn" aria-label="组合筛选" title="组合筛选与数据检查"
+                  aria-pressed={filterLabels.length > 0} onClick={() => setFilterOpen(true)}>
+                  <SlidersHorizontal size={14} />筛选{filterLabels.length > 0 && ' · ' + filterLabels.length}
+                </button>
+                {filterLabels.length > 0 && <button className="detail-icon" title="清除组合筛选" aria-label="清除组合筛选"
+                  onClick={() => setFilters({})}><X size={15} /></button>}
+              </div>}
+              onTemplate={() => setTemplatePubs(selectedPublications)}
+              query={query}
+              onQuery={setQuery}
+              onReload={() => dirty ? setReloadOpen(true) : void fetchData(settings)}
+              loading={loading}
+              onClearSelection={() => setSelectedIds(new Set())}
+              columns={orderedColumns}
+              visible={visible}
+              pinned={pinnedSet}
+              onToggleColumn={toggleColumn}
+              onTogglePin={togglePin}
+              onReorderColumns={reorderColumns}
+              onAdd={() => {
+                setEditing(createEmptyPublication())
+              }}
+              onSaveRemote={handleSaveRemote}
+              onSelectAll={toggleSelectAll}
+              selectedCount={selectedPublications.length}
+              totalCount={sortedPublications.length}
+              onExportExcel={async () => {
+                if (!selectedPublications.length) return
+                try {
+                  await exportExcel(selectedPublications)
+                  toast(`Excel 已下载（${selectedPublications.length} 篇）`)
+                } catch {
+                  toast('Excel 导出失败，请重试')
+                }
+              }}
+              onCopyDetails={async () => {
+                const ok = await copyText(selectedPublications.map(publicationText).join('\n\n———\n\n'))
+                toast(ok ? `已复制 ${selectedPublications.length} 篇论文详情` : '复制失败')
+              }}
+              onCopyCsv={async () => {
+                if (!selectedPublications.length) return
+                const csv = publicationsToCsv(selectedPublications)
+                const ok = await copyText(csv)
+                toast(ok ? '复制成功' : '复制失败')
+              }}
+              onDownloadFullPdfs={async () => {
+                if (!selectedPublications.length) return
+                try {
+                  const r = await downloadPdfZip(selectedPublications, 'full', 'pdfs-full.zip', settings)
+                  toast(`全文 PDF：成功 ${r.ok}，缺失 ${r.missing}`)
+                } catch (err) {
+                  toast(err instanceof Error ? err.message : '下载失败')
+                }
+              }}
+              onDownloadFirstPdfs={async () => {
+                if (!selectedPublications.length) return
+                try {
+                  const r = await downloadPdfZip(selectedPublications, 'first', 'pdfs-first.zip', settings)
+                  toast(`首页 PDF：成功 ${r.ok}，缺失 ${r.missing}`)
+                } catch (err) {
+                  toast(err instanceof Error ? err.message : '下载失败')
+                }
+              }}
+              onCopyRis={async () => {
+                if (!selectedPublications.length) return
+                const text = publicationsToRis(selectedPublications)
+                if (!text) {
+                  toast('选中条目没有 RIS')
+                  return
+                }
+                const ok = await copyText(text)
+                toast(ok ? '复制成功' : '复制失败')
+              }}
+              onDownloadRis={() => {
+                if (!selectedPublications.length) return
+                downloadAllRis(selectedPublications)
+                toast(`RIS 已下载（${selectedPublications.length} 篇）`)
+              }}
+              saving={saving}
+              canSave={canSave}
+              dirty={dirty}
+            />
+          </div>
+          {filterLabels.length > 0 && <div className="applied-filters" inert={modalDetails}>
+            <button type="button" onClick={() => setFilterOpen(true)}>{filterLabels.join(' · ')}</button>
+          </div>}
+          <div className={activePub ? 'workspace has-detail' : 'workspace'}>
+            <div className="table-area" inert={modalDetails}>
+              {loading ? (
+                <p className="loading">正在加载论文…</p>
+              ) : !fileSha && loadError ? (
+                <div className="loading" role="alert">{loadError} <button className="btn" onClick={() => void fetchData(settings)}>重试</button></div>
+              ) : (
+                <PubTable
+                  activeId={activeId}
+                  onShowDetails={setActiveId}
+                  issues={issues}
+                  filtered={filterLabels.length > 0 || Boolean(query.trim()) || category !== categories[0]}
+                  onReset={resetFilters}
+                  publications={sortedPublications}
+                  columns={orderedColumns}
+                  visible={visible}
+                  pinned={pinned}
+                  widths={widths}
+                  sortKey={sortKey}
+                  sortDir={sortDir}
+                  onSort={handleSort}
+                  onTogglePin={togglePin}
+                  onResizeColumn={resizeColumn}
+                  onEdit={setEditing}
+                  onDelete={requestDelete}
+                  selectedIds={selectedIds}
+                  onToggleSelect={toggleSelect}
+                  onToggleSelectAll={toggleSelectAll}
+                  onOpenPdf={openPdf}
+                />
+              )}
+            </div>
+            {activePub && (
+              <PublicationDetails
+                publication={activePub}
+                issues={issues.get(activePub.id) ?? []}
+                settings={settings}
+                onEdit={setEditing}
+                onTemplate={() => setTemplatePubs([activePub])}
+                onUpdate={handleSaveLocal}
+                index={activeIndex}
+                count={sortedPublications.length}
+                onNavigate={(index) => setActiveId(sortedPublications[index].id)}
+                onClose={closeDetails}
+                onOpenPdf={openPdf}
+                compact={compact}
+              />
+            )}
+          </div>
+        </>
+      )}
+
+      {filterOpen && <FiltersDialog initial={filters} records={searched} issues={issues} inventory={inventory}
+        onApply={(next) => { setFilters(next); setFilterOpen(false) }} onClose={() => setFilterOpen(false)} />}
+      {templatePubs && <TemplateDialog records={templatePubs} onClose={() => setTemplatePubs(null)} />}
+
+      <ConfirmDialog
+        open={reloadOpen}
+        title="重新加载论文？"
+        message="重新加载成功后，未同步的修改将丢失。"
+        hint=""
+        confirmLabel="放弃修改并加载"
+        onCancel={() => setReloadOpen(false)}
+        onConfirm={() => {
+          setReloadOpen(false)
+          void fetchData(settings)
         }}
-        onSaveRemote={handleSaveRemote}
-        onSelectAll={toggleSelectAll}
-        selectedCount={selectedPublications.length}
-        totalCount={sortedPublications.length}
-        onExportExcel={() => {
-          if (!selectedPublications.length) return
-          exportExcel(selectedPublications)
-          toast(`Excel 已下载（${selectedPublications.length} 篇）`)
-        }}
-        onCopyCsv={async () => {
-          if (!selectedPublications.length) return
-          const csv = publicationsToCsv(selectedPublications)
-          const ok = await copyText(csv)
-          toast(ok ? '复制成功' : '复制失败')
-        }}
-        onDownloadFullPdfs={async () => {
-          if (!selectedPublications.length) return
-          try {
-            const r = await downloadPdfZip(selectedPublications, 'full', 'pdfs-full.zip', settings)
-            toast(`全文 PDF：成功 ${r.ok}，缺失 ${r.missing}`)
-          } catch (err) {
-            toast(err instanceof Error ? err.message : '下载失败')
-          }
-        }}
-        onDownloadFirstPdfs={async () => {
-          if (!selectedPublications.length) return
-          try {
-            const r = await downloadPdfZip(selectedPublications, 'first', 'pdfs-first.zip', settings)
-            toast(`首页 PDF：成功 ${r.ok}，缺失 ${r.missing}`)
-          } catch (err) {
-            toast(err instanceof Error ? err.message : '下载失败')
-          }
-        }}
-        onCopyRis={async () => {
-          if (!selectedPublications.length) return
-          const text = publicationsToRis(selectedPublications)
-          if (!text) {
-            toast('选中条目没有 RIS')
-            return
-          }
-          const ok = await copyText(text)
-          toast(ok ? '复制成功' : '复制失败')
-        }}
-        onDownloadRis={() => {
-          if (!selectedPublications.length) return
-          downloadAllRis(selectedPublications)
-          toast(`RIS 已下载（${selectedPublications.length} 篇）`)
-        }}
-        saving={saving}
-        canSave={canSave}
-        dirty={dirty}
       />
-
-      <div className="toolbar-extra">
-        <button type="button" className="btn ghost" onClick={() => void fetchData(settings)}>
-          重新加载
-        </button>
-      </div>
-
-      <div className="mobile-only">
-        <ColumnToggle
-          columns={orderedColumns}
-          visible={visible}
-          pinned={pinnedSet}
-          onToggle={toggleColumn}
-          onTogglePin={togglePin}
-          onReorder={reorderColumns}
-        />
-      </div>
-
-      {loading ? (
-        <p className="loading">正在通过 GitHub API 加载…</p>
-      ) : (
-        <PubTable
-          publications={sortedPublications}
-          columns={orderedColumns}
-          visible={visible}
-          pinned={pinned}
-          widths={widths}
-          sortKey={sortKey}
-          sortDir={sortDir}
-          onSort={handleSort}
-          onTogglePin={togglePin}
-          onResizeColumn={resizeColumn}
-          onEdit={(pub) => {
-            setEditing(pub)
-            setEditOpen(true)
-          }}
-          onDelete={requestDelete}
-          selectedIds={selectedIds}
-          onToggleSelect={toggleSelect}
-          onToggleSelectAll={toggleSelectAll}
-          onOpenPdf={openPdf}
-        />
-      )}
-      </>
-      )}
-
-      <footer className="footer">
-        <p>
-          数据文件在私有仓 <code>{page === 'bio' ? BIO_PATH : DATA_PATH}</code>，不进入本站静态资源。键：
-          <code>gh-publish-repo</code> / <code>gh-publish-token</code>
-        </p>
-      </footer>
 
       <ConfirmDialog
         open={Boolean(pendingDelete)}
@@ -553,28 +702,32 @@ export default function App() {
         }}
       />
 
-      <EditForm
-        open={editOpen}
+      {editing && <EditForm
         initial={editing}
-        onClose={() => {
-          setEditOpen(false)
-          setEditing(null)
-        }}
+        publications={publications}
+        onClose={() => setEditing(null)}
         onSave={handleSaveLocal}
-      />
+      />}
       <SettingsModal
         open={settingsOpen}
         settings={settings}
+        dirty={dirty}
         onChange={setSettings}
         onClose={() => setSettingsOpen(false)}
         onClearToken={lockSession}
         onSaved={(s) => {
-          if (!s.token) {
-            setUnlocked(false)
+          if (s.repo !== settings.repo || s.token !== settings.token) {
+            bioRequest.current++
+            setBio('')
+            setBioLoading(false)
+            setBioError('')
+            setPage('pubs')
             setPublications([])
-          } else {
-            void fetchData(s)
+            setFileSha(null)
+            setDirty(false)
+            resetFilters()
           }
+          void fetchData(s)
         }}
       />
       <ToastHost />

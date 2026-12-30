@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, MouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import type { ColumnDef, Publication, PublicationKey } from '../types'
 import { copyText } from '../lib/copy'
 import {
@@ -9,8 +9,10 @@ import {
   type ColumnWidths,
 } from '../lib/columnPrefs'
 import { impactFactorChipStyle } from '../lib/ifChip'
-import { rankDisplay } from '../lib/publication'
-import { toast } from './Toast'
+import { authorInfo, type Issue } from '../lib/insights'
+import { CircleAlert, Copy, Pencil, Trash2 } from 'lucide-react'
+import { fieldText, safeHttpUrl } from '../lib/publicationDetails'
+import { toast } from '../lib/toast'
 
 export type SortDir = 'asc' | 'desc'
 
@@ -18,6 +20,11 @@ const SELECT_WIDTH = 36
 const ACTIONS_WIDTH = 64
 
 interface Props {
+  issues: Map<string, Issue[]>
+  activeId: string | null
+  onShowDetails: (id: string) => void
+  filtered: boolean
+  onReset: () => void
   publications: Publication[]
   columns: ColumnDef[]
   visible: Set<PublicationKey>
@@ -43,74 +50,12 @@ interface HeaderMenu {
   label: string
 }
 
-function cellText(pub: Publication, key: PublicationKey): string {
-  const v = pub[key]
-  if (key === 'coFirst' || key === 'isFirstAuthor' || key === 'isCorresponding') return v ? '是' : '否'
-  if (key === 'rank') return rankDisplay(pub)
-  if (v === null || v === undefined) return ''
-  return String(v)
-}
-
-function safeHttpUrl(url: string): string | null {
-  try {
-    const u = new URL(url)
-    if (u.protocol === 'http:' || u.protocol === 'https:') return u.href
-  } catch {
-    /* ignore */
-  }
-  return null
-}
-
-function TruncCell({
-  text,
-  onCopy,
-  className = '',
-}: {
-  text: string
-  onCopy: (text: string, e?: MouseEvent) => void
-  className?: string
-}) {
-  return (
-    <button
-      type="button"
-      className={`cell-btn trunc ${className}`}
-      title={text || undefined}
-      onClick={(e) => onCopy(text, e)}
-    >
-      <span className="trunc-inner">{text || <span className="muted">—</span>}</span>
-    </button>
-  )
-}
-
-function EditIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
-      <path
-        d="M4 20h4.5L19 9.5 14.5 5 4 15.5V20z"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-      />
-      <path d="M12.5 7l4.5 4.5" stroke="currentColor" strokeWidth="1.8" />
-    </svg>
-  )
-}
-
-function DeleteIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
-      <path
-        d="M5 7h14M10 7V5h4v2M8 7l1 12h6l1-12"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  )
-}
-
 export function PubTable({
+  issues,
+  activeId,
+  onShowDetails,
+  filtered,
+  onReset,
   publications,
   columns,
   visible,
@@ -139,11 +84,30 @@ export function PubTable({
   const someSelected = publications.some((p) => selectedIds.has(p.id))
 
   const [menu, setMenu] = useState<HeaderMenu | null>(null)
-  const [pinLefts, setPinLefts] = useState<Partial<Record<PublicationKey, number>>>({})
+  const activeRow = useRef<HTMLTableRowElement>(null)
+  useLayoutEffect(() => {
+    const row = activeRow.current
+    const viewport = row?.closest('.table-wrap')
+    if (!row || !viewport) return
+    const bounds = viewport.getBoundingClientRect()
+    const top = bounds.top + (viewport.querySelector('thead')?.offsetHeight ?? 0)
+    const bottom = bounds.top + viewport.clientHeight
+    const rect = row.getBoundingClientRect()
+    if (rect.top < top) viewport.scrollTop += rect.top - top
+    else if (rect.bottom > bottom) viewport.scrollTop += rect.bottom - bottom
+  }, [activeId, publications])
+
   const resizeRef = useRef<{ key: PublicationKey; startX: number; startW: number } | null>(null)
 
   const colWidth = (key: PublicationKey): number =>
     widths[key] ?? DEFAULT_COLUMN_WIDTHS[key] ?? 120
+
+  const pinLefts: Partial<Record<PublicationKey, number>> = {}
+  let left = SELECT_WIDTH
+  for (const col of pinnedCols) {
+    pinLefts[col.key] = left
+    left += colWidth(col.key)
+  }
 
   const colBoxStyle = (key: PublicationKey, sticky?: boolean): CSSProperties => {
     const w = colWidth(key)
@@ -155,16 +119,6 @@ export function PubTable({
     if (sticky) style.left = pinLefts[key] ?? SELECT_WIDTH
     return style
   }
-
-  useLayoutEffect(() => {
-    let left = SELECT_WIDTH
-    const next: Partial<Record<PublicationKey, number>> = {}
-    for (const col of pinnedCols) {
-      next[col.key] = left
-      left += widths[col.key] ?? DEFAULT_COLUMN_WIDTHS[col.key] ?? 120
-    }
-    setPinLefts(next)
-  }, [pinnedCols, widths])
 
   useEffect(() => {
     if (!menu) return
@@ -217,118 +171,60 @@ export function PubTable({
     onResizeColumn(key, DEFAULT_COLUMN_WIDTHS[key] ?? 120)
   }
 
-  const onCopy = async (text: string, e?: MouseEvent) => {
-    e?.stopPropagation()
-    const ok = await copyText(text)
-    toast(ok ? '复制成功' : '复制失败')
-  }
-
-  const renderDataCell = (c: ColumnDef, pub: Publication, sticky?: boolean): ReactNode => {
-    const text = cellText(pub, c.key)
-    const isLastPinned = sticky && pinnedCols.length > 0 && pinnedCols[pinnedCols.length - 1]?.key === c.key
-    const style = colBoxStyle(c.key, sticky)
+  const renderDataCell = (c: ColumnDef, pub: Publication, sticky?: boolean) => {
+    const text = fieldText(pub, c.key)
+    const isLastPinned = sticky && pinnedCols.at(-1)?.key === c.key
     const className = [
-      sticky ? 'sticky-col sticky-left pinned-col' : '',
-      isLastPinned ? 'sticky-edge-left' : '',
-      c.key === 'title' ? 'col-title' : '',
-      c.key === 'rank' || c.key === 'firstAuthorRank' || c.key === 'coFirst' || c.key === 'isFirstAuthor' || c.key === 'isCorresponding'
-        ? 'yesno-col'
-        : '',
-    ]
-      .filter(Boolean)
-      .join(' ')
+      sticky && 'sticky-col sticky-left pinned-col',
+      isLastPinned && 'sticky-edge-left',
+      c.key === 'title' && 'col-title',
+    ].filter(Boolean).join(' ')
 
-    if (c.key === 'pubmed' || c.key === 'online') {
-      const href = safeHttpUrl(text)
-      return (
-        <td key={c.key} className={className || undefined} style={style}>
-          <div className="link-cell">
-            {href ? (
-              <a className="text-link" href={href} target="_blank" rel="noreferrer" title={text}>
-                {c.key === 'pubmed' ? 'Pubmed' : '在线'}
-              </a>
-            ) : (
-              <span className="muted">—</span>
-            )}
-          </div>
-        </td>
-      )
-    }
-
-    if (c.key === 'pdfFull' || c.key === 'pdfFirst') {
-      const label = c.key === 'pdfFull' ? '全文' : '首页'
-      return (
-        <td key={c.key} className={className || undefined} style={style}>
-          <div className="link-cell">
-            {text ? (
-              <button type="button" className="text-link btn-link" title={text} onClick={() => onOpenPdf(text)}>
-                {label}
-              </button>
-            ) : (
-              <span className="muted">—</span>
-            )}
-          </div>
-        </td>
-      )
-    }
-
-    if (c.key === 'coFirst' || c.key === 'isFirstAuthor' || c.key === 'isCorresponding') {
-      const on = Boolean(pub[c.key])
-      return (
-        <td key={c.key} className={className || 'yesno-col'} style={style}>
-          <button type="button" className="cell-btn yesno" title={text} onClick={(e) => onCopy(text, e)}>
-            <span className={`chip yesno ${on ? 'on' : 'off'}`}>{on ? '是' : '否'}</span>
-          </button>
-        </td>
-      )
-    }
-
-    if (c.key === 'cas' && text) {
-      return (
-        <td key={c.key} className={className || undefined} style={style}>
-          <button type="button" className="cell-btn trunc" title={text} onClick={(e) => onCopy(text, e)}>
-            <span className="chip chip-cas trunc-inner">{text}</span>
-          </button>
-        </td>
-      )
-    }
-
-    if (c.key === 'impactFactor') {
-      const ifStyle = text ? impactFactorChipStyle(text) : undefined
-      return (
-        <td key={c.key} className={className || undefined} style={style}>
-          <button
-            type="button"
-            className="cell-btn trunc"
-            title={text || '中文刊可不填 IF'}
-            onClick={(e) => onCopy(text, e)}
-          >
-            {text ? (
-              <span className="chip chip-if" style={ifStyle}>
-                {text}
-              </span>
-            ) : (
-              <span className="muted">—</span>
-            )}
-          </button>
-        </td>
-      )
-    }
-
-    if (c.key === 'rank' || c.key === 'firstAuthorRank') {
-      const full = c.key === 'rank' ? rankDisplay(pub) : text
-      return (
-        <td key={c.key} className={className || 'yesno-col'} style={style}>
-          <button type="button" className="cell-btn yesno" title={full} onClick={(e) => onCopy(full, e)}>
-            {full ? <span className="chip chip-rank">{full}</span> : <span className="muted">—</span>}
-          </button>
-        </td>
-      )
+    let content: ReactNode = text || <span className="muted">—</span>
+    const isLink = c.key === 'pubmed' || c.key === 'online'
+    const isPdf = c.key === 'pdfFull' || c.key === 'pdfFirst'
+    const href = isLink && safeHttpUrl(text)
+    if (c.key === 'title' && issues.get(pub.id)?.length) {
+      const message = issues.get(pub.id)!.map((issue) => issue.message).join(' · ')
+      content = <><span title={message} className="issue-flag" aria-label={message}><CircleAlert size={13} /></span>{content}</>
+    } else if (c.key === 'authors') {
+      const { names, index } = authorInfo(pub)
+      if (index >= 0) content = names.map((name, i) => <span key={i}>
+        {i > 0 && ', '}{i === index ? <mark className="my-name">{name}</mark> : name}
+      </span>)
+    } else if ((c.key === 'firstAuthor' || c.key === 'correspondingAuthor') && text && text === authorInfo(pub).me) {
+      content = <mark className="my-name">{text}</mark>
+    } else if (href) {
+      content = <a className="text-link" href={href} target="_blank" rel="noreferrer">
+        {c.key === 'pubmed' ? 'PubMed' : '在线'}
+      </a>
+    } else if (isPdf && text) {
+      content = <button type="button" className="text-link btn-link" onClick={() => onOpenPdf(text)}>
+        {c.key === 'pdfFull' ? '全文' : '首页'}
+      </button>
+    } else if (typeof pub[c.key] === 'boolean') {
+      content = <span className={`chip yesno ${pub[c.key] ? 'on' : 'off'}`}>{text}</span>
+    } else if (c.key === 'impactFactor' && text) {
+      content = <span className="chip chip-if" style={impactFactorChipStyle(text)}>{text}</span>
+    } else if (c.key === 'cas' && text) {
+      content = <span className="chip chip-cas">{text}</span>
+    } else if ((c.key === 'rank' || c.key === 'firstAuthorRank') && text) {
+      content = <span className="chip chip-rank">{text}</span>
     }
 
     return (
-      <td key={c.key} className={className || undefined} style={style}>
-        <TruncCell text={text} onCopy={onCopy} className={c.key === 'title' ? 'title-cell' : ''} />
+      <td key={c.key} className={className} style={colBoxStyle(c.key, sticky)}>
+        <div className="table-value" title={text || undefined}>
+          <span className="trunc-inner">{content}</span>
+          {c.key === 'title' && <span className="mobile-source">{[pub.date || pub.year, pub.journal].filter(Boolean).join(' · ')}</span>}
+          {text && !isPdf && !isLink && (
+            <button type="button" className="quick-copy" title={'复制' + c.label}
+              aria-label={'复制' + c.label} tabIndex={-1}
+              onClick={async () => toast(await copyText(text) ? '已复制' + c.label : '复制失败')}>
+              <Copy size={13} />
+            </button>
+          )}
+        </div>
       </td>
     )
   }
@@ -349,6 +245,7 @@ export function PubTable({
     return (
       <th
         key={c.key}
+        aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined}
         className={[
           sticky ? 'sticky-col sticky-left pinned-col' : '',
           isLastPinned ? 'sticky-edge-left' : '',
@@ -413,7 +310,7 @@ export function PubTable({
           title="编辑"
           aria-label="编辑"
         >
-          <EditIcon />
+          <Pencil size={14} />
         </button>
         <button
           type="button"
@@ -422,7 +319,7 @@ export function PubTable({
           title="删除"
           aria-label="删除"
         >
-          <DeleteIcon />
+          <Trash2 size={14} />
         </button>
       </div>
     </td>
@@ -434,7 +331,7 @@ export function PubTable({
         <colgroup>
           <col style={{ width: SELECT_WIDTH }} />
           {allCols.map((c) => (
-            <col key={c.key} style={{ width: colWidth(c.key) }} />
+            <col key={c.key} className={c.key === 'title' ? 'col-title' : undefined} style={{ width: colWidth(c.key) }} />
           ))}
           <col style={{ width: ACTIONS_WIDTH }} />
         </colgroup>
@@ -462,7 +359,20 @@ export function PubTable({
         </thead>
         <tbody>
           {publications.map((pub) => (
-            <tr key={pub.id} className={selectedIds.has(pub.id) ? 'row-selected' : undefined}>
+            <tr key={pub.id} tabIndex={0} ref={pub.id === activeId ? activeRow : undefined}
+              className={selectedIds.has(pub.id) ? 'row-selected' : undefined}
+              aria-current={pub.id === activeId || undefined}
+              aria-controls={pub.id === activeId ? 'publication-details' : undefined}
+              onClick={(event) => {
+                if ((event.target as Element).closest('button, a, input, .actions-col, .select-col')) return
+                onShowDetails(pub.id)
+              }}
+              onKeyDown={(event) => {
+                if (event.target !== event.currentTarget || !['Enter', ' '].includes(event.key)) return
+                event.preventDefault()
+                onShowDetails(pub.id)
+                requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('#publication-details .btn.primary')?.focus())
+              }}>
               <td
                 className="sticky-col sticky-left select-col"
                 style={{ left: 0, width: SELECT_WIDTH, minWidth: SELECT_WIDTH, maxWidth: SELECT_WIDTH }}
@@ -482,7 +392,8 @@ export function PubTable({
           {!publications.length && (
             <tr>
               <td colSpan={allCols.length + 2} className="empty">
-                暂无记录，点击「新增」添加。
+                {filtered ? <>没有匹配的论文。 <button className="btn" onClick={onReset}>清除筛选</button></>
+                  : '暂无记录，点击「新增」添加。'}
               </td>
             </tr>
           )}

@@ -1,12 +1,12 @@
 import { saveAs } from 'file-saver'
-import JSZip from 'jszip'
-import * as XLSX from 'xlsx'
 import type { GithubSettings, Publication } from '../types'
 import { COLUMNS } from './columns'
 import { fetchPdfFromRepo } from './github'
 import { rankDisplay } from './publication'
+import { fieldText } from './publicationDetails'
 
-export function exportExcel(publications: Publication[], filename = 'publications.xlsx'): void {
+export async function exportExcel(publications: Publication[], filename = 'publications.xlsx'): Promise<void> {
+  const XLSX = await import('xlsx')
   const rows = publications.map((p) => {
     const row: Record<string, string | number | boolean> = {}
     for (const col of COLUMNS) {
@@ -34,19 +34,11 @@ function csvEscape(value: string): string {
   return value
 }
 
-function cellForCsv(pub: Publication, key: (typeof COLUMNS)[number]['key']): string {
-  const v = pub[key]
-  if (key === 'coFirst' || key === 'isFirstAuthor' || key === 'isCorresponding') return v ? '是' : '否'
-  if (key === 'rank') return rankDisplay(pub)
-  if (v === null || v === undefined) return ''
-  return String(v)
-}
-
 /** 标准 CSV：逗号分隔、必要时双引号转义，首行为表头。不含 RIS。 */
 export function publicationsToCsv(publications: Publication[]): string {
   const cols = COLUMNS.filter((c) => c.key !== 'ris' && c.key !== 'id')
   const header = cols.map((c) => csvEscape(c.label)).join(',')
-  const lines = publications.map((p) => cols.map((c) => csvEscape(cellForCsv(p, c.key))).join(','))
+  const lines = publications.map((p) => cols.map((c) => csvEscape(fieldText(p, c.key))).join(','))
   return [header, ...lines].join('\r\n')
 }
 
@@ -64,6 +56,7 @@ export async function downloadPdfZip(
   zipName: string,
   settings?: GithubSettings,
 ): Promise<{ ok: number; missing: number }> {
+  const { default: JSZip } = await import('jszip')
   const zip = new JSZip()
   let ok = 0
   let missing = 0

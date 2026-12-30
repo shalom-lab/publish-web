@@ -39,7 +39,7 @@ export function splitPubmedAndOnline(pubmed: string, online: string): { pubmed: 
 }
 
 export function createEmptyPublication(): Publication {
-  const id = `pub_${Date.now().toString(36)}`
+  const id = 'pub_' + (crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(3)).join('_'))
   const base: Publication = {
     id,
     date: '',
@@ -69,8 +69,7 @@ export function createEmptyPublication(): Publication {
     pdfFirst: '',
     ris: '',
   }
-  const paths = buildPdfPaths(base)
-  return { ...base, ...paths, ris: generateRis(base) }
+  return base
 }
 
 export function syncDerivedFields(pub: Publication): Publication {
@@ -101,4 +100,11 @@ export function dateSortKey(date: string, year: string): string {
   if (m) return `${m[1]}${m[2].padStart(2, '0')}`
   if (year) return `${year}00`
   return '000000'
+}
+
+/** Preserve imported RIS and refresh only the auto-generated record. */
+export function applyPublicationEdit(initial: Publication, form: Publication) {
+  const generated = form.ris === initial.ris && initial.ris === generateRis(initial)
+  const year = initial.date !== form.date ? form.date.match(/\d{4}/)?.[0] ?? '' : form.year
+  return syncDerivedFields({ ...form, year, ris: generated ? '' : form.ris })
 }

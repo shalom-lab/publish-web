@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { GithubSettings } from '../types'
-import { DEFAULT_REPO, probeConnection, REPO_KEY, saveSettings, TOKEN_KEY } from '../lib/github'
+import { DEFAULT_REPO, probeConnection, saveSettings } from '../lib/github'
 
 interface Props {
   settings: GithubSettings
@@ -39,10 +39,7 @@ export function AuthGate({ settings, onUnlocked, onOpenSettings }: Props) {
         </div>
         <h1>发表记录已锁定</h1>
         <p className="auth-desc">
-          未配置 BYOK 时不加载、不展示任何论文数据。可事先写入 localStorage，或在下方填写后保存。
-        </p>
-        <p className="auth-key">
-          localStorage：<code>{REPO_KEY}</code>、<code>{TOKEN_KEY}</code>
+          连接 GitHub 仓库查看论文。访问令牌仅保存在当前浏览器。
         </p>
         <label className="auth-label">
           数据仓库

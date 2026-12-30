@@ -2,7 +2,7 @@ import type { ComponentProps } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { copyText } from '../lib/copy'
-import { toast } from './Toast'
+import { toast } from '../lib/toast'
 
 function lengthLabel(text: string): string {
   const han = text.match(/\p{Script=Han}/gu)?.length ?? 0
