@@ -24,16 +24,18 @@ export function fieldText(pub: Publication, key: PublicationKey): string {
   return String(value ?? '')
 }
 
-export function detailGroups(pub: Publication) {
+export function detailGroups(pub: Publication, includeEmpty = false) {
   return groups.map(({ title, keys }) => ({
     title,
     fields: keys.map((key) => ({ key, label: labels.get(key) ?? key, value: fieldText(pub, key) }))
-      .filter(({ value }) => value.trim()),
+      .filter(({ value }) => includeEmpty || value.trim()),
   })).filter(({ fields }) => fields.length)
 }
 
 export function groupText(group: ReturnType<typeof detailGroups>[number]) {
-  return ['【' + group.title + '】', ...group.fields.map(({ label, value, key }) =>
+  const fields = group.fields.filter(({ value }) => value.trim())
+  if (!fields.length) return ''
+  return ['【' + group.title + '】', ...fields.map(({ label, value, key }) =>
     label + '：' + (key === 'ris' ? '\n' : '') + value)].join('\n')
 }
 

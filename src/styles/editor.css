@@ -1,171 +1,80 @@
-.editor-bar h2 { margin-right: auto; }
-.unsaved-note {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  color: #895716;
-  font-size: 12px;
-  margin-right: 7px;
+.detail-field.edit-field {
+  grid-template-columns: var(--label-width) minmax(0, 1fr);
+  gap: 0;
+  padding-block: 3px;
 }
-.unsaved-note::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #c5862d;
-}
-.edit-form {
-  --gutter: 18px;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-  container-type: inline-size;
-}
-.edit-form-body {
-  flex: 1;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: #cad9d0 transparent;
-  padding: 15px var(--gutter) 18px;
-  scroll-padding-block: 28px;
-}
-.edit-form-body .audit-warning { margin: 0 0 12px; }
-.editor-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 11px 12px;
-  align-items: start;
-}
-section.editor-grid { padding-bottom: 18px; }
-section.editor-grid + section.editor-grid {
-  padding-top: 15px;
-  border-top: 1px solid #e5ede8;
-}
-.editor-grid h3 {
-  grid-column: 1 / -1;
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 13px;
-  color: var(--primary);
-}
-.editor-grid h3::before {
-  content: '';
-  height: 13px;
-  width: 3px;
-  background: var(--primary);
-  border-radius: 2px;
-}
-.editor-grid > label {
-  grid-column: span 2;
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-  color: #4b5f54;
-  font-size: 12px;
-  line-height: 17px;
-  font-weight: 500;
-}
-.editor-grid > .quarter { grid-column: span 1; }
-.editor-grid > .full { grid-column: 1 / -1; }
-.edit-form-body :is(input:not([type=checkbox]), textarea) {
-  background: #fff;
+.edit-field .detail-label { padding-block: 7px; }
+.detail-body :is(input:not([type=checkbox]), textarea) {
+  background: white;
   color: var(--ink);
   width: 100%;
   min-width: 0;
-  font-family: inherit;
-  font-weight: 400;
-  font-size: 13px;
-  line-height: 18px;
-  border: 1px solid #d4dfd9;
+  border: 1px solid var(--line);
   border-radius: 6px;
-  padding: 7px 9px;
 }
-.edit-form-body input:not([type=checkbox]) { height: 34px; }
-.edit-form-body input[type=month] {
+.edit-field :is(input:not([type=checkbox]), textarea) {
+  font-size: 13px;
+  line-height: 20px;
+  padding: 6px 7px;
+}
+.edit-field input:not([type=checkbox]) { height: 34px; }
+.edit-field input[type=month] {
   display: block;
   line-height: normal;
 }
-.edit-form-body input[type=month]::-webkit-date-and-time-value { text-align: left; }
-.edit-form-body textarea {
-  height: auto;
-  min-height: 52px;
+.edit-field input[type=month]::-webkit-date-and-time-value { text-align: left; }
+.detail-body textarea {
   display: block;
   resize: vertical;
+  field-sizing: content;
+  max-height: 48vh;
+  min-height: 34px;
 }
-.edit-form-body textarea[name=ris] { font-family: Consolas, monospace; font-size: 12px; }
-.edit-form-body :is(input,textarea)::placeholder { color: #8c9b93; }
-.edit-form-body :is(input,textarea)[data-changed] {
-  background: #f6fcf8;
-  border-color: #91c7a9;
+/* Use the wrapped names to size the editor even when the plain author string is shorter. */
+.detail-row[data-field=authors] { display: grid; grid-template-columns: minmax(0, 1fr); }
+.detail-row[data-field=authors] > * { grid-area: 1 / 1; }
+.author-list[inert] { visibility: hidden; }
+.edit-field textarea[name=authors] { align-self: stretch; }
+.detail-intro textarea {
+  padding: 6px 29px 6px 5px;
+  min-height: 39px;
 }
-.edit-form-body :is(input:not([type=checkbox]),textarea):focus {
+.detail-body textarea[name=ris] { font: 12px/1.5 Consolas, monospace; min-height: 150px; }
+.detail-body :is(input,textarea)::placeholder { color: #8392ac; font-weight: 400; }
+.detail-body :is(input,textarea)[data-changed] {
+  background: #f7faff;
+  border-color: #9fbff5;
+}
+.detail-body :is(input:not([type=checkbox]),textarea):focus {
   outline: none;
   border-color: var(--primary);
   box-shadow: 0 0 0 2px var(--primary-soft);
 }
-.author-roles {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-}
-.author-roles label {
+.role-input {
   display: flex;
   align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  border: 1px solid #e1e9e4;
-  height: 34px;
-  color: #51655a;
-  gap: 6px;
+  color: var(--muted);
+  gap: 5px;
   cursor: pointer;
-  font-size: 12px;
-  white-space: nowrap;
+  height: 34px;
 }
-.author-roles label:has(:checked) {
-  color: var(--primary);
-  border-color: #bcdacb;
-  background: #edf8f1;
-}
-.author-roles input {
+.role-input:has(:checked) { color: var(--primary); font-weight: 600; }
+.role-input input {
   cursor: pointer;
   margin: 0;
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   accent-color: var(--primary);
 }
-.editor-extra { border-top: 1px solid #e5ede8; }
-.editor-extra summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-weight: 600;
-  cursor: pointer;
-  font-size: 13px;
-  color: #3c5648;
-  padding-block: 12px;
-  list-style: none;
-}
-.editor-extra summary::-webkit-details-marker { display: none; }
-.editor-extra summary svg { order: 1; }
-.editor-extra[open] summary svg { transform: rotate(180deg); }
-.editor-extra[open] { padding-bottom: 16px; }
-.editor-extra .btn { grid-column: 1/-1; justify-self: start; }
 .edit-form-footer {
   display: flex;
-  flex: none;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 11px var(--gutter);
-  border-top: 1px solid #dce6e0;
-  background: #f8fbf9;
+  margin: 14px 6px 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
-.edit-form-footer .btn { min-height: 34px; padding-inline: 16px; }
 .editor-delete {
   display: inline-flex;
   align-items: center;
@@ -180,16 +89,6 @@ section.editor-grid + section.editor-grid {
   color: var(--danger);
 }
 .editor-delete:hover { text-decoration: underline; }
-@media (max-width: 900px) {
-  .edit-form { --gutter: 12px; }
-}
-@container (max-width: 410px) {
-  .editor-grid { gap: 10px 8px; }
-  .edit-form-body :is(input:not([type=checkbox]),textarea) { padding-inline: 6px; }
-  .edit-form-footer .btn { padding-inline: 12px; }
-}
-@container (max-width: 350px) {
-  .editor-grid > label:has(input[name=journal]),
-  .editor-grid > label:has(input[name=date]) { grid-column: 1 / -1; }
-  .author-roles label { gap: 4px; }
+@container (max-width: 460px) {
+  .edit-field :is(input:not([type=checkbox]), textarea) { padding-inline: 4px; }
 }

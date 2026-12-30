@@ -105,10 +105,10 @@ export function Statistics({ publications, onBrowse }: Props) {
         <p className="stat-note">第一作者包含共同第一作者，身份可重叠。{list.length - annual.reduce((a, b) => a + b.count, 0) > 0 &&
           '年度趋势仅统计已填写有效年份的论文。'}</p>
         <div className="chart-grid">
-          <Distribution title="年度发表" rows={annual} color="#218463" />
-          <Distribution title="中科院分区" rows={zones} color="#5080b5" />
+          <Distribution title="年度发表" rows={annual} color="#346bd0" />
+          <Distribution title="中科院分区" rows={zones} color="#4c93be" />
           <Distribution title="当年影响因子" rows={impacts} color="#c18449" />
-          <Distribution title="常发期刊 · 前 6 名" rows={journals} color="#608e82" />
+          <Distribution title="常发期刊 · 前 6 名" rows={journals} color="#7287c5" />
         </div>
       </>}
     </div>

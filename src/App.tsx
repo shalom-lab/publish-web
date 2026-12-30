@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AuthGate } from './components/AuthGate'
 import { BioView } from './components/BioView'
-import { PublicationDetails } from './components/PublicationDetails'
 import { BookOpen, ChartColumn, SlidersHorizontal, X } from 'lucide-react'
 import { FiltersDialog } from './components/FiltersDialog'
 import { Statistics } from './components/Statistics'
@@ -104,7 +103,9 @@ export default function App() {
   const [publications, setPublications] = useState<Publication[]>([])
   const [loading, setLoading] = useState(unlocked)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [editing, setEditing] = useState<Publication | null>(null)
+  const [session, setSession] = useState<{ initial: Publication; preview: boolean } | null>(null)
+  const editing = session?.initial
+  const editMode = session?.preview === false
   const [prefs] = useState(loadColumnPrefs)
   const [columnOrder, setColumnOrder] = useState(prefs.order)
   const [visible, setVisible] = useState(() => new Set(prefs.visible))
@@ -243,13 +244,14 @@ export default function App() {
 
   const activeIndex = sortedPublications.findIndex((p) => p.id === activeId)
   const activePub = page === 'pubs' && !loading ? sortedPublications[activeIndex] : undefined
-  const panelOpen = Boolean(editing || activePub)
+  const panelPub = editing ?? activePub
+  const panelOpen = Boolean(panelPub)
   const modalDetails = compact && panelOpen
   const isNew = Boolean(editing && !publications.some((pub) => pub.id === editing.id))
 
   const leaveEditor = useCallback((action?: () => void) => {
     const proceed = () => {
-      setEditing(null)
+      setSession(null)
       action?.()
     }
     if (editor.current) editor.current.requestLeave(proceed)
@@ -271,13 +273,13 @@ export default function App() {
         !document.querySelector('.col-context-menu, .column-toggle[open], dialog[open]') &&
         !(event.target instanceof HTMLInputElement && event.target.type === 'search' && event.target.value)) {
         event.preventDefault()
-        if (editing && !isNew) leaveEditor()
+        if (editMode && !isNew) leaveEditor()
         else closeDetails()
       }
     }
     window.addEventListener('keydown', escape)
     return () => window.removeEventListener('keydown', escape)
-  }, [panelOpen, closeDetails, leaveEditor, settingsOpen, editing, isNew, reloadOpen])
+  }, [panelOpen, closeDetails, leaveEditor, settingsOpen, editMode, isNew, reloadOpen])
 
   useEffect(() => {
     if (!dirty) return
@@ -393,13 +395,13 @@ export default function App() {
       resetFilters()
       setActiveId(pub.id)
     }
-    setEditing(null)
+    setSession(null)
     toast(exists ? '已更新（记得保存到 GitHub）' : '已新增（记得保存到 GitHub）')
   }
 
   const handleDelete = (id: string) => {
     markDirty(publications.filter((p) => p.id !== id))
-    setEditing(null)
+    setSession(null)
     setActiveId(null)
     toast('已删除（记得保存到 GitHub）')
   }
@@ -571,7 +573,7 @@ export default function App() {
               adding={isNew}
               onAdd={() => leaveEditor(() => {
                 setActiveId(null)
-                setEditing(createEmptyPublication())
+                setSession({ initial: createEmptyPublication(), preview: false })
               })}
               onSaveRemote={handleSaveRemote}
               onSelectAll={toggleSelectAll}
@@ -669,39 +671,34 @@ export default function App() {
                 />
               )}
             </div>
-            {panelOpen && (
+            {panelPub && (
               <PublicationPanel
-                label={editing ? (isNew ? '新增论文' : '编辑论文') : '论文详情'}
+                label={isNew ? '新增论文' : editMode ? '编辑论文' : '论文详情'}
                 compact={compact}
                 onClose={closeDetails}
               >
-                {editing ? (
-                  <EditForm
-                    key={editing.id}
-                    ref={editor}
-                    initial={editing}
-                    publications={publications}
-                    isNew={isNew}
-                    onCancel={() => setEditing(null)}
-                    onClose={closeDetails}
-                    onSave={handleSaveLocal}
-                    onDelete={() => handleDelete(editing.id)}
-                  />
-                ) : activePub && (
-                  <PublicationDetails
-                    publication={activePub}
-                    issues={issues.get(activePub.id) ?? []}
-                    settings={settings}
-                    onEdit={setEditing}
-                    onTemplate={() => setTemplatePubs([activePub])}
-                    index={activeIndex}
-                    count={sortedPublications.length}
-                    onNavigate={(index) => setActiveId(sortedPublications[index].id)}
-                    onClose={closeDetails}
-                    onOpenPdf={openPdf}
-                    compact={compact}
-                  />
-                )}
+                <EditForm
+                  key={panelPub.id}
+                  ref={editor}
+                  initial={panelPub}
+                  publications={publications}
+                  inventory={inventory}
+                  issues={issues.get(panelPub.id) ?? []}
+                  isNew={isNew}
+                  editMode={editMode}
+                  onMode={(preview, keepDraft) => setSession(preview && !keepDraft ? null : { initial: panelPub, preview })}
+                  onCancel={() => leaveEditor()}
+                  onClose={closeDetails}
+                  onSave={handleSaveLocal}
+                  onDelete={() => handleDelete(panelPub.id)}
+                  settings={settings}
+                  onTemplate={(pub) => setTemplatePubs([pub])}
+                  index={activeIndex}
+                  count={sortedPublications.length}
+                  onNavigate={(index) => leaveEditor(() => setActiveId(sortedPublications[index].id))}
+                  onOpenPdf={openPdf}
+                  compact={compact}
+                />
               </PublicationPanel>
             )}
           </div>

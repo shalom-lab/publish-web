@@ -12,6 +12,7 @@ after(() => vite.close())
 const { auditRecords, authorInfo, impactBands, matchesFilters, zoneOf, isSci } =
   await vite.ssrLoadModule('/src/lib/insights.ts')
 const { formatRecord, presets } = await vite.ssrLoadModule('/src/lib/templates.ts')
+const { detailGroups, groupText, publicationText } = await vite.ssrLoadModule('/src/lib/publicationDetails.ts')
 const { applyPublicationEdit, createEmptyPublication, syncDerivedFields, updateAuthors, updateAuthorship } =
   await vite.ssrLoadModule('/src/lib/publication.ts')
 
@@ -84,6 +85,31 @@ test('form changes refresh derived fields and preserve imported RIS', () => {
   assert.match(next.ris, /PY  - 2026/)
   const imported = { ...initial, ris: 'custom RIS' }
   assert.equal(applyPublicationEdit(imported, { ...imported, title: 'new title' }).ris, imported.ris)
+})
+
+test('preview keeps empty field positions without adding blanks to copied text', () => {
+  const blank = createEmptyPublication()
+  const layout = (record) => detailGroups(record, true).map(({ title, fields }) =>
+    [title, fields.map(({ key }) => key)])
+  assert.deepEqual(layout(blank), layout(paper))
+  const keys = layout(blank).flatMap(([, keys]) => keys)
+  assert.deepEqual(keys.sort(), Object.keys(blank).filter((key) => key !== 'title').sort())
+  assert.deepEqual(detailGroups(paper, true).map(groupText).filter(Boolean), detailGroups(paper).map(groupText))
+  assert.ok(!publicationText(paper).includes('页码：'))
+  assert.ok(publicationText(blank).includes('是否共一：否'))
+})
+
+test('draft copies use the edited values without changing the source or raw inputs', () => {
+  const initial = syncDerivedFields(paper)
+  const draft = { ...initial, title: '新题目', date: '2027-04', citations: '0' }
+  const preview = applyPublicationEdit(initial, draft)
+  const text = publicationText(preview)
+  assert.match(text, /题目：新题目/)
+  assert.match(text, /年份：2027/)
+  assert.match(text, /引用次数：0/)
+  assert.match(text, /TI  - 新题目/)
+  assert.equal(initial.title, paper.title)
+  assert.equal(draft.ris, initial.ris)
 })
 
 test('author edits update inferred fields without overwriting manual values', () => {

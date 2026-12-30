@@ -5,7 +5,7 @@ body:has(dialog[open]) { overflow: hidden; }
   max-height: 90dvh;
   overscroll-behavior: contain;
 }
-.panel-dialog::backdrop { background: rgba(16, 28, 22, .38); }
+.panel-dialog::backdrop { background: rgba(15, 30, 55, .38); }
 .dialog-inner { padding: 16px 20px; }
 .dialog-inner .modal-header { margin-bottom: 14px; }
 .dialog-inner h2 { font-size: 16px; }
@@ -23,7 +23,7 @@ body:has(dialog[open]) { overflow: hidden; }
   font-size: 13px;
 }
 .dialog-inner textarea { resize: vertical; }
-.dialog-inner :focus-visible { outline: 2px solid #257557; outline-offset: 1px; }
+.dialog-inner :focus-visible { outline: 2px solid #235ecd; outline-offset: 1px; }
 .dialog-foot {
   margin-top: 16px;
   display: flex;
@@ -31,7 +31,7 @@ body:has(dialog[open]) { overflow: hidden; }
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 8px;
-  border-top: 1px solid #e6ece8;
+  border-top: 1px solid #e6ecf5;
   padding-top: 12px;
 }
 .dialog-foot .hint { margin: 0 auto 0 0; }
@@ -63,9 +63,9 @@ body:has(dialog[open]) { overflow: hidden; }
 .span-all { grid-column: 1/-1; }
 .check-options { display: flex; flex-wrap: wrap; gap: 6px; }
 .check-options button {
-  background: #f7faf8;
-  color: #385046;
-  border: 1px solid #dfe9e3;
+  background: #f7f9fe;
+  color: #384f74;
+  border: 1px solid #dce6f4;
   border-radius: 6px;
   padding: 6px 9px;
   font-size: 12px;
@@ -74,8 +74,8 @@ body:has(dialog[open]) { overflow: hidden; }
 .check-options button b { margin-left: 3px; }
 .check-options button:disabled { opacity: .6; cursor: default; }
 .check-options button:hover:enabled, .check-options [aria-pressed=true], .filter-actions [aria-pressed=true] {
-  color: #075739;
-  border-color: #a5cfb9;
+  color: #164aa9;
+  border-color: #a7c5f9;
   background: var(--primary-soft);
 }
 .check-options + .hint { margin-top: 8px; }
@@ -97,7 +97,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .template-form { display: grid; gap: 8px; }
 .template-insert { color: var(--muted); font-size: 12px; }
 .template-insert select { max-width: 135px; }
-.template-options { display: flex; gap: 16px; margin: 12px 0; color: #466257; font-size: 12px; }
+.template-options { display: flex; gap: 16px; margin: 12px 0; color: #476080; font-size: 12px; }
 .template-options label { display: flex; align-items: center; gap: 4px; cursor: pointer; }
 .template-options input { margin: 0; accent-color: var(--primary); }
 .template-remove { flex-wrap: wrap; margin-top: 8px; }
@@ -108,7 +108,7 @@ body:has(dialog[open]) { overflow: hidden; }
   overflow-wrap: anywhere;
   max-height: 36dvh;
   overflow: auto;
-  background: #f4f8f6;
+  background: #f4f7fc;
   border-radius: 6px;
   padding: 12px 14px;
 }
@@ -139,14 +139,14 @@ body:has(dialog[open]) { overflow: hidden; }
   font-size: 13px;
   cursor: pointer;
 }
-.metric-strip button { padding: 6px 18px; border-right: 1px solid #e6ece8; }
+.metric-strip button { padding: 6px 18px; border-right: 1px solid #e6ecf5; }
 .metric-strip button:last-child { border-right: 0; }
 .metric-strip span { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
 .metric-strip strong { display: block; margin-top: 3px; font-size: 26px; font-weight: 600; color: var(--primary); }
 .stat-note { margin: 8px 2px 14px; font-size: 12px; color: var(--muted); }
 .analytics button:disabled { cursor: default; }
 .metric-strip button:disabled svg { visibility: hidden; }
-.metric-strip button:hover:enabled, .bar-rows button:hover:enabled { background: #f1f8f4; }
+.metric-strip button:hover:enabled, .bar-rows button:hover:enabled { background: #eff5ff; }
 .chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .distribution { padding: 16px 18px; min-width: 0; }
 .distribution h2 { margin: 0 4px 12px; font-size: 14px; }
@@ -164,7 +164,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .distribution:last-child button { grid-template-columns: 54% minmax(0, 1fr) 34px; }
 .bar-rows button span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar-rows b { text-align: right; font-weight: 600; }
-.track { height: 9px; background: #f0f4f2; border-radius: 3px; display: block; }
+.track { height: 9px; background: #eef2fa; border-radius: 3px; display: block; }
 .track i { display: block; height: 100%; border-radius: 3px; }
 .analytics .loading .btn { margin-left: 8px; }
 @media (max-width: 760px) {
